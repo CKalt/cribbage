@@ -1,11 +1,10 @@
 // Single source of truth for app version
-export const APP_VERSION = 'v0.3.0-b235-20260416';
+export const APP_VERSION = 'v0.3.0-b236-20260522';
 export const RELEASE_NOTE = `Thank you for playing Cribbage! 🎴
 
 New in this release:
+- Big score displays in the top corners — your score (blue, left) and computer's (red, right)
 - Fixed: ghost card no longer appears in hand when playing during pegging
-- Fixed: no longer forced to say "Go" twice in the same pegging round
-- Fixed: computer card no longer appears duplicated in the play area
 
 Happy playing!`;
 

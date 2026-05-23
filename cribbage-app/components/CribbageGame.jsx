@@ -3060,7 +3060,19 @@ export default function CribbageGame({ onLogout }) {
 
       <div className="max-w-6xl mx-auto">
         <Card className="bg-green-800 text-white">
-          <CardHeader>
+          <CardHeader className="relative">
+            {gameState !== 'menu' && (
+              <>
+                <div className="absolute top-3 left-4 sm:left-6 flex flex-col items-center">
+                  <div className="text-3xl sm:text-4xl font-bold text-blue-400 leading-none">{playerScore}</div>
+                  <div className="text-xs sm:text-sm text-blue-300 mt-1">You</div>
+                </div>
+                <div className="absolute top-3 right-4 sm:right-6 flex flex-col items-center">
+                  <div className="text-3xl sm:text-4xl font-bold text-red-400 leading-none">{computerScore}</div>
+                  <div className="text-xs sm:text-sm text-red-300 mt-1">CPU</div>
+                </div>
+              </>
+            )}
             <CardTitle className="text-3xl text-center">Cribbage</CardTitle>
             <div className="text-center text-green-600 text-xs">{APP_VERSION}</div>
             {user?.attributes?.email && (
