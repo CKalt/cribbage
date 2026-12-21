@@ -132,7 +132,7 @@
     opacity: 1;
   }
   100% {
-    transform: translate(var(--fly-x), var(--fly-y)) scale(0.6) rotate(0deg);
+    transform: translate(var(--fly-x), var(--fly-y)) scale(var(--land-x, 0.6), var(--land-y, 0.6)) rotate(0deg);
     opacity: 0.9;
   }
 }
@@ -595,4 +595,100 @@
     opacity: 1;
     transform: none;
   }
+}
+
+/* Only the playing table and the independent preview opt into larger cards. */
+[data-card-size="large"] {
+  --card-w: 6.25rem;
+  --card-h: 8.75rem;
+  --card-font: 2.75rem;
+  --played-w: 4rem;
+  --played-h: 5.75rem;
+  --played-font: 1.875rem;
+}
+[data-card-size="xl"] {
+  --card-w: 7.5rem;
+  --card-h: 10.5rem;
+  --card-font: 3.25rem;
+  --played-w: 5rem;
+  --played-h: 7rem;
+  --played-font: 2.25rem;
+}
+:is([data-card-size="large"], [data-card-size="xl"]) {
+  --card-gap: .5rem;
+  .hand-card, .played-card {
+    box-sizing: border-box;
+    width: var(--card-w);
+    height: var(--card-h);
+    font-size: var(--card-font);
+    line-height: 1.15;
+    padding: 0;
+    justify-content: center;
+    min-width: 0;
+    scale: 1;
+    transition-property: translate, box-shadow;
+  }
+  .hand-row > * { max-width: 100%; }
+  .hand-card { max-width: 100%; }
+  .hand-row .inline-block:has(> .hand-card) { display: block; }
+  .played-card {
+    width: var(--played-w);
+    height: var(--played-h);
+    font-size: var(--played-font);
+  }
+  .hand-region {
+    container: hand / inline-size;
+    padding: 1rem .375rem .5rem;
+    row-gap: 1rem;
+  }
+  .hand-stack {
+    max-width: 100%;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  .hand-row, .play-row {
+    align-items: start;
+    flex-wrap: wrap;
+    gap: 1.25rem var(--card-gap);
+  }
+  .hand-row > *, .play-row > * { margin-left: 0; }
+  .play-row { min-height: calc(var(--played-h) + 3px); }
+  .peg-hint { display: none; }
+}
+/* A wrapped hand occupies its own line. Keep the pile outside the card grid. */
+@container hand (width < 40rem) {
+  [data-card-size="large"] .hand-stack:has(.hand-row > :nth-child(6)) { width: 100%; --wrap: 3; }
+}
+@container hand (width < 47.5rem) {
+  [data-card-size="xl"] .hand-stack:has(.hand-row > :nth-child(6)) { width: 100%; --wrap: 3; }
+}
+@container hand (width < 26.5rem) {
+  [data-card-size="large"] .hand-stack:has(.hand-row > :nth-child(4):last-child) { width: 100%; --wrap: 2; }
+}
+@container hand (width < 31.5rem) {
+  [data-card-size="xl"] .hand-stack:has(.hand-row > :nth-child(4):last-child) { width: 100%; --wrap: 2; }
+}
+[data-card-size] .hand-row {
+  justify-self: center;
+  width: 100%;
+  max-width: calc(var(--wrap, 6) * (var(--card-w) + var(--card-gap)) - var(--card-gap));
+}
+html:has(.game-actions) { scroll-padding-bottom: var(--action-height); }
+.game-actions {
+  padding-bottom: calc(.75rem + env(safe-area-inset-bottom));
+  max-height: 55dvh;
+  overflow-y: auto;
+}
+.game-actions .flex { flex-wrap: wrap; }
+.game-actions button { max-width: 100%; white-space: normal; height: auto; min-height: 2.25rem; }
+
+.game-table[data-card-size] [data-slot="card-header"] { overflow-wrap: anywhere; }
+@media (max-width: 25rem) {
+  .game-table[data-card-size] [data-slot="card-header"]:has(.absolute) { padding-top: 4.5rem; }
+  .game-table[data-card-size], .game-table[data-card-size] [data-slot="card-content"],
+  .game-table[data-card-size] [data-slot="card-header"] { padding-inline: min(1rem, 4vw); }
+  .game-table[data-card-size] .hand-region { padding-inline: 0; }
+  .game-table[data-card-size] [data-slot="card-content"] { padding-inline: 1vw; }
+  .game-table[data-card-size] [data-slot="card-title"] { font-size: min(1.875rem, 10vw); }
 }

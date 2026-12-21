@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useCardBack } from './CardBackContext';
 
@@ -14,7 +14,7 @@ import { useCardBack } from './CardBackContext';
  * @param {function} onComplete - Called when animation finishes
  * @param {boolean} faceDown - Show card back instead of face
  */
-export default function FlyingCard({ card, startRect, endRect, onComplete, faceDown = false, className = 'flying-card' }) {
+export default function FlyingCard({ card, enlarged, landingRef, startRect, endRect, onComplete, faceDown = false, className = 'flying-card' }) {
   const ref = useRef(null);
   const completedRef = useRef(false);
   const cardBack = useCardBack();
@@ -27,11 +27,29 @@ export default function FlyingCard({ card, startRect, endRect, onComplete, faceD
     if (onComplete) onComplete();
   };
 
+  // Measure after React removes the source and lays out the new played slot.
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!enlarged || !node || className !== 'flying-card') return;
+    const target = landingRef?.current || document.querySelector('[data-crib-pile] > div');
+    if (!target || !startRect.width || !startRect.height) return;
+    const rect = target.getBoundingClientRect();
+    node.style.transformOrigin = 'top left';
+    node.style.setProperty('--fly-x', (rect.left - startRect.left) + 'px');
+    node.style.setProperty('--fly-y', (rect.top - startRect.top) + 'px');
+    node.style.setProperty('--land-x', rect.width / startRect.width);
+    node.style.setProperty('--land-y', rect.height / startRect.height);
+  }, [enlarged, landingRef, startRect, className]);
+
   useEffect(() => {
     completedRef.current = false;
     // Safety: if animation doesn't fire onAnimationEnd, clean up after timeout
     const timer = setTimeout(fireOnce, 500);
-    return () => clearTimeout(timer);
+    window.addEventListener('resize', fireOnce);
+    return () => {
+      window.removeEventListener('resize', fireOnce);
+      clearTimeout(timer);
+    };
   }, [onComplete]);
 
   if (!card || !startRect || !endRect) return null;
@@ -83,7 +101,7 @@ export default function FlyingCard({ card, startRect, endRect, onComplete, faceD
         <div className={`bg-white rounded p-2 text-xl font-bold w-full h-full flex items-center justify-center ${
           isRed ? 'text-red-600' : 'text-black'
         }`}>
-          {card.rank}{card.suit}
+          {enlarged ? <span className="text-center leading-tight" style={{ fontSize: h * 0.31 }}>{card.rank}<br />{card.suit}</span> : <>{card.rank}{card.suit}</>}
         </div>
       )}
     </div>

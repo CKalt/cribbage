@@ -1,10 +1,11 @@
 // Single source of truth for app version
-export const APP_VERSION = 'v0.3.0-b236-20260522';
+export const APP_VERSION = 'v0.3.0-b237-20261221';
 export const RELEASE_NOTE = `Thank you for playing Cribbage! 🎴
 
 New in this release:
-- Big score displays in the top corners — your score (blue, left) and computer's (red, right)
-- Fixed: ghost card no longer appears in hand when playing during pegging
+- Choose Standard, Large or Extra Large cards when you first play.
+- Change your choice anytime from the three-dot menu → Card Size.
+- Larger hands wrap to fit narrow screens.
 
 Happy playing!`;
 

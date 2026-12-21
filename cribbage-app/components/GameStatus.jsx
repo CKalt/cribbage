@@ -100,7 +100,7 @@ export default function GameStatus({
   return (
     <div className="mb-4 bg-gray-800/50 rounded-lg p-3 border border-gray-700">
       {/* Phase header */}
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex flex-wrap items-center justify-between mb-2">
         <div className="flex items-center gap-2">
           {/* Status indicator */}
           <div className={`w-2 h-2 rounded-full ${
@@ -128,7 +128,7 @@ export default function GameStatus({
       )}
 
       {phaseInfo.peggingStats && (
-        <div className="flex gap-4 text-xs text-gray-400 mt-1">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-400 mt-1">
           <span className="text-blue-400">You: {phaseInfo.peggingStats.playerCards} cards left</span>
           <span className="text-red-400">CPU: {phaseInfo.peggingStats.computerCards} cards left</span>
           <span className="text-gray-500">({phaseInfo.dealerLabel})</span>
@@ -141,7 +141,7 @@ export default function GameStatus({
 
       {/* Score summary during game */}
       {gameState !== 'menu' && gameState !== 'gameOver' && (
-        <div className="flex gap-4 text-xs mt-2 pt-2 border-t border-gray-700">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs mt-2 pt-2 border-t border-gray-700">
           <span className="text-blue-400">You: {playerScore}/121</span>
           <span className="text-red-400">CPU: {computerScore}/121</span>
         </div>

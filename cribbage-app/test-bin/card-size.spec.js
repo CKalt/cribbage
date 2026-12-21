@@ -1,0 +1,193 @@
+const { test, expect } = require('@playwright/test');
+
+// Run against a dedicated dev server with synthetic Cognito settings.
+// NEXT_PUBLIC_COGNITO_CLIENT_ID=fixture NEXT_PUBLIC_COGNITO_USER_POOL_ID=us-east-1_fixture \
+// NEXT_PUBLIC_COGNITO_REGION=us-east-1 npm run dev -- -H 127.0.0.1 -p 3314
+// PLAYWRIGHT_BASE_URL=http://127.0.0.1:3314 npx playwright test card-size.spec.js
+const origin = 'http://127.0.0.1:3314'
+test.skip(({baseURL}) => baseURL !== origin, 'Requires isolated fixture server on port 3314')
+test.beforeEach(async ({page}) => {
+  page.on('pageerror', error => { throw error })
+  await page.addInitScript(() => {
+    const prefix = 'CognitoIdentityServiceProvider.fixture.'
+    const now = Math.floor(Date.now()/1000)
+    const token = 'mock.' + btoa(JSON.stringify({iat:now, exp:now+3600, sub:'fixture'})) + '.mock'
+    localStorage.setItem(prefix+'LastAuthUser','demo')
+    for (const key of ['accessToken','idToken']) localStorage.setItem(prefix+'demo.'+key,token)
+  })
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url())
+    if (url.origin !== origin) return route.fulfill({json:{UserAttributes:[]}})
+    if (url.pathname.startsWith('/api/')) return route.fulfill({json:{gameState:page.snapshot, disabledIds:[], reports:[]}})
+    return route.continue()
+  })
+})
+
+async function resume(page,dealer='player',gameState='cribSelect',hands=0) {
+  const cards = ['10','2','3','4','5','10'].map((rank,i)=>({rank,suit:i===5?'♠':'♥',value:+rank}))
+  const hand = ['cribSelect','cutting'].includes(gameState)?cards:cards.slice(0,4)
+  const cpu = hand.map((c,i)=>({...c,suit:i===5?'♦':'♣'}))
+  page.snapshot={...page.extra,
+    deck:[...cards,...cpu,...cards],playerCutCard:cards[0],computerCutCard:cpu[2],cutResultReady:true,dealer,gameState,
+    playerHand:hand,computerHand:cpu,playerPlayHand:hand,computerPlayHand:cpu,
+    playerScore:17,computerScore:15,cardBackId:'american-gothic',currentPlayer:'player',
+    handsCountedThisRound:hands,crib:cards.slice(2),cutCard:{rank:'J',suit:'♦',value:10}}
+  await page.goto(origin)
+  await page.getByText('Resume Game',{exact:false}).first().waitFor()
+  if (await page.getByText('Choose your card size').isVisible()) {
+    await page.getByLabel('Standard',{exact:true}).check()
+    await page.getByText('Apply',{exact:true}).click()
+    await page.getByText('Got it',{exact:true}).click()
+  }
+  await page.getByText('Resume Game',{exact:false}).first().click({timeout:5000})
+}
+
+async function choose(page,name) {
+  await page.getByRole('button',{name:'Game menu'}).click()
+  await page.getByRole('button',{name:/Card Size/}).click()
+  await page.getByLabel(name,{exact:true}).check()
+  await page.getByText('Apply',{exact:true}).click()
+}
+
+const hand = '[data-card-wrapper] .hand-card'
+for (const [name, width, height] of [['Standard'], ['Large',100,140], ['Extra Large',120,168]]) {
+  test(name + ' hands, backs, and selection', async ({page}) => {
+    await resume(page)
+    const cards = page.locator(hand)
+    await cards.first().click()
+    await choose(page,name)
+    await expect(cards.first()).toHaveClass(/ring-cyan/)
+    for (const [w,h] of [[320,568],[390,844],[844,390],[768,1024],[1366,768]]) {
+      await page.setViewportSize({width:w,height:h})
+      await expect(cards).toHaveCount(6)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(w)
+      const boxes = await cards.evaluateAll(nodes => nodes.map(el => ({
+        width:el.offsetWidth, height:el.offsetHeight, top:el.parentElement.offsetTop,
+        fits:el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth
+      })))
+      expect(boxes.every(box => box.fits)).toBeTruthy()
+      if (width) {
+        expect(boxes.every(box => box.width === width && box.height === height)).toBeTruthy()
+        const available = await page.locator('.hand-region').last().evaluate(el =>
+          el.clientWidth - parseFloat(getComputedStyle(el).paddingInlineStart) * 2)
+        const columns = available >= 6*width+40 ? 6 : available >= 3*width+16 ? 3 : 2
+        expect(boxes.filter(box => Math.abs(box.top-boxes[0].top)<6)).toHaveLength(columns)
+        await expect(page.locator('.hand-row img').first().locator('..')).toHaveCSS('width',width+'px')
+      }
+    }
+    await cards.last().click()
+    await expect(page.locator('.game-actions')).toBeVisible()
+    await page.getByRole('button',{name:'Game menu'}).click()
+    await page.getByRole('button',{name:/Card Size/}).click()
+    await page.getByText('Reset to Standard').click()
+    await page.getByText('Cancel',{exact:true}).click()
+    await expect(page.locator(hand+'.ring-cyan-400')).toHaveCount(2)
+    await resume(page,'computer')
+    if (width) await expect(cards.first()).toHaveCSS('width',width+'px')
+    await choose(page,'Standard')
+    await expect(cards.first()).toHaveCSS('font-size','18px')
+  })
+}
+
+test('score bar clears the last row', async ({page}) => {
+  await page.setViewportSize({width:320,height:568})
+  page.extra = {pendingScore:{player:'player',points:5,reason:'You played 5♥ - fifteen for 2 and run of three'}}
+  await resume(page,'player','play')
+  await choose(page,'Extra Large')
+  await page.evaluate(() => window.scrollTo(0,document.body.scrollHeight))
+  const last = await page.locator(hand).last().boundingBox()
+  expect(last.y+last.height).toBeLessThanOrEqual((await page.locator('.game-actions').boundingBox()).y)
+})
+
+test('rotation during pegging lands once', async ({page}) => {
+  await resume(page,'player','play')
+  await choose(page,'Extra Large')
+  const first = page.locator(hand).first()
+  await first.click()
+  await first.click()
+  await expect(page.locator('.flying-card')).toBeVisible()
+  await page.setViewportSize({width:390,height:844})
+  await expect(page.locator('.play-row').last().locator('.played-card')).toHaveCount(1)
+  await expect(page.getByText('Count: 10',{exact:true})).toBeVisible()
+})
+
+for (const dealer of ['player','computer']) {
+  test(dealer+' deal and counts', async ({page}) => {
+    await page.setViewportSize({width:320,height:568})
+    await resume(page,dealer,'cutting')
+    await choose(page,'Large')
+    await page.getByText(/Deal the Cards|Let Computer Deal/).click()
+    await expect(page.locator(hand).first()).toHaveCSS('width','100px')
+    await page.setViewportSize({width:390,height:844})
+    await expect(page.locator(hand+' span').first()).toHaveText('10')
+    await expect(page.getByText('Select 2 more cards',{exact:true})).toBeVisible()
+    await page.locator(hand).first().click()
+    await page.locator(hand).last().click()
+    await page.locator('.game-actions button').first().click()
+    await expect(page.locator(hand)).not.toHaveCount(6)
+    for (const count of [0,1,2]) {
+      await resume(page,dealer,'counting',count)
+      await expect(page.locator('.hand-row:visible .hand-card').first()).toHaveCSS('width','100px')
+    }
+  })
+}
+test('blocked preference writes and Escape', async ({page}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('cribbage-card-size','invalid')
+    const save = Storage.prototype.setItem
+    Storage.prototype.setItem = function(key,value) {
+      if (key === 'cribbage-card-size') throw new Error('blocked')
+      return save.call(this,key,value)
+    }
+  })
+  await resume(page)
+  await expect(page.locator(hand).first()).toHaveCSS('font-size','18px')
+  await choose(page,'Large')
+  await expect(page.locator(hand).first()).toHaveCSS('width','100px')
+  const menu = page.getByRole('button',{name:'Game menu'})
+  await menu.click()
+  await page.getByRole('button',{name:/Card Size/}).click()
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeFocused()
+})
+
+test('wrap boundary and enlarged counting text', async ({page}) => {
+  await resume(page)
+  await choose(page,'Extra Large')
+  const region = page.locator('.hand-region').last()
+  await page.setViewportSize({width:600,height:700})
+  const inset = await region.evaluate(el => innerWidth - el.clientWidth + 12)
+  for (const delta of [-1,1]) {
+    await page.setViewportSize({width:inset+760+delta,height:700})
+    await expect(region.locator('.hand-row')).toHaveCSS('width',delta<0?'376px':'760px')
+  }
+  await resume(page,'computer','counting')
+  await page.setViewportSize({width:320,height:568})
+  await page.addStyleTag({content:'html { font-size: 200% }'})
+  await expect(page.locator(hand).first()).toHaveCSS('height','336px')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  const last = page.getByRole('button',{name:'29',exact:true})
+  await last.scrollIntoViewIfNeeded()
+  await expect(last).toBeInViewport()
+})
+
+test('first choice explains the menu and persists after reload', async ({page}) => {
+  await page.setViewportSize({width:320,height:568})
+  await page.goto(origin)
+  const dialog = page.getByRole('dialog',{name:'Card Size'})
+  await expect(dialog).toBeVisible()
+  const apply = dialog.getByRole('button',{name:'Apply'})
+  await expect(apply).toBeDisabled()
+  await dialog.getByLabel('Extra Large').check()
+  await expect(dialog.locator('.hand-card').first()).toHaveCSS('width','120px')
+  await apply.click()
+  await expect(dialog).toContainText('You can change it back anytime from ⋮ → Card Size.')
+  await dialog.getByText('Got it').click()
+  await page.reload()
+  await expect(page.getByRole('button',{name:'Game menu'})).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  await choose(page,'Standard')
+  await page.reload()
+  await expect(page.getByRole('button',{name:'Game menu'})).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+})

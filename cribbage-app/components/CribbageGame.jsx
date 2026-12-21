@@ -24,6 +24,7 @@ import {
 // Import UI components
 import CribbageBoard from './CribbageBoard';
 import PlayingCard, { PlayedCard, LargeCard, CutCard } from './PlayingCard';
+import CardSizeDialog, { useCardSize } from './CardSize';
 import GameMessage from './GameMessage';
 import GameStatus from './GameStatus';
 import ScoreBreakdown from './ScoreBreakdown';
@@ -191,6 +192,9 @@ export default function CribbageGame({ onLogout }) {
   const [computerDiscardCards, setComputerDiscardCards] = useState([]);
   const [computerDiscardDone, setComputerDiscardDone] = useState(false);
   const [cribCardsInPile, setCribCardsInPile] = useState(0);
+  // Both discards share one flight overlay. Never replace a flight's completion callback.
+  const discardOwner = useRef(null);
+  const queuedDiscard = useRef(null);
   const [computerDiscardMoment, setComputerDiscardMoment] = useState(null);
 
   // Debug state
@@ -685,8 +689,8 @@ export default function CribbageGame({ onLogout }) {
             setMessage(hands === 0 ? 'Count your hand (non-dealer)' : 'Count your hand (dealer)');
           }
         }
+        console.log(`[Resume] Set counting message for hands=${hands}, turn=${turn}, isComputer=${isComputerCounting}`);
       }
-      console.log(`[Resume] Set counting message for hands=${hands}, turn=${turn}, isComputer=${isComputerCounting}`);
 
       // Clear stale score state from a previous count sub-phase.
       // For the player's turn: any actualScore/computerClaimedScore is stale.
@@ -1131,6 +1135,8 @@ export default function CribbageGame({ onLogout }) {
 
     // Randomly choose when computer will discard (simulates human deliberation)
     const moment = [1, 2, 3, 4, 5][Math.floor(Math.random() * 5)];
+    discardOwner.current = null;
+    queuedDiscard.current = null;
     setComputerDiscardMoment(moment);
 
     // Clear any stale animation state from previous hand
@@ -1286,7 +1292,7 @@ export default function CribbageGame({ onLogout }) {
 
   // Handle card selection for crib
   const toggleCardSelection = (card) => {
-    if (gameState !== 'cribSelect') return;
+    if (gameState !== 'cribSelect' || queuedDiscard.current || discardOwner.current === 'player') return;
 
     const isSelected = selectedCards.some(c => c.rank === card.rank && c.suit === card.suit);
 
@@ -1328,6 +1334,11 @@ export default function CribbageGame({ onLogout }) {
       return;
     }
 
+    // Delayed independent CPU discards can arrive during a player's animation.
+    // The final discard already includes the CPU cards in that case.
+    if (!onDone && discardOwner.current) return;
+    if (!onDone) discardOwner.current = 'computer';
+
     // Animate first face-down card
     setFlyingCard({
       card: computerDiscardCards[0],
@@ -1343,13 +1354,19 @@ export default function CribbageGame({ onLogout }) {
         setFlyingCard({
           card: computerDiscardCards[1],
           startRect: startRect2,
-          endRect,
+          endRect: cribPileRef.current?.getBoundingClientRect() || endRect,
           faceDown: true,
           onComplete: () => {
             setFlyingCard(null);
             setCribCardsInPile(prev => prev + 1);
             setComputerDiscardDone(true);
             if (onDone) onDone();
+            else {
+              discardOwner.current = 'done';
+              const queued = queuedDiscard.current;
+              queuedDiscard.current = null;
+              queued?.();
+            }
           }
         });
       }
@@ -1421,6 +1438,13 @@ export default function CribbageGame({ onLogout }) {
       return;
     }
 
+    if (discardOwner.current === 'player') return;
+    if (discardOwner.current === 'computer') {
+      queuedDiscard.current = discardToCrib;
+      return;
+    }
+    discardOwner.current = 'player';
+
     // Hide selected cards from hand during animation
     setDiscardingCards([...selectedCards]);
 
@@ -1450,9 +1474,8 @@ export default function CribbageGame({ onLogout }) {
     };
 
     if (cardElements.length >= 2) {
-      // Capture both start positions before any animation
+      // Remeasure the second card after the first flight.
       const startRect1 = cardElements[0].getBoundingClientRect();
-      const startRect2 = cardElements[1].getBoundingClientRect();
 
       // Moment 4: Interleave - player card 1, computer cards, player card 2
       if (computerDiscardMoment === 4 && !computerDiscardDone) {
@@ -1467,8 +1490,8 @@ export default function CribbageGame({ onLogout }) {
               // Then player's second card
               setFlyingCard({
                 card: selectedCards[1],
-                startRect: startRect2,
-                endRect,
+                startRect: cardElements[1].getBoundingClientRect(),
+                endRect: cribPileRef.current?.getBoundingClientRect() || endRect,
                 onComplete: () => {
                   setCribCardsInPile(prev => prev + 1);
                   finalize();
@@ -1487,8 +1510,8 @@ export default function CribbageGame({ onLogout }) {
             setCribCardsInPile(prev => prev + 1);
             setFlyingCard({
               card: selectedCards[1],
-              startRect: startRect2,
-              endRect,
+              startRect: cardElements[1].getBoundingClientRect(),
+              endRect: cribPileRef.current?.getBoundingClientRect() || endRect,
               onComplete: () => {
                 setCribCardsInPile(prev => prev + 1);
                 afterPlayerDiscard();
@@ -2871,6 +2894,28 @@ export default function CribbageGame({ onLogout }) {
     playerPlayHand, computerPlayHand, gameLog, debugLog, user
   ]);
 
+  const busySizing = !!flyingCard || gameState === 'dealing' ||
+    discardingCards.length > 0 || cribRevealPhase === 'revealing';
+  const preference = useCardSize(busySizing);
+  const [showSizes, setShowSizes] = useState(preference.firstVisit);
+  const landingRef = useRef(null);
+  const menuButton = useRef(null);
+  const actionBar = useRef(null);
+  const showActions = gameState !== 'menu' && requiredAction.requiresButton;
+  useEffect(() => {
+    const bar = actionBar.current;
+    if (!bar) return;
+    const root = document.documentElement;
+    const measure = () => root.style.setProperty('--action-height', bar.offsetHeight + 'px');
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--action-height');
+    };
+  }, [showActions]);
+
   // Check if player can play any card
   const playerCanPlay = playerPlayHand.some(card => currentCount + card.value <= 31);
 
@@ -2881,6 +2926,8 @@ export default function CribbageGame({ onLogout }) {
       <FlyingCard
         key={`${flyingCard.card.rank}${flyingCard.card.suit}${flyingCard.faceDown ? '-fd' : ''}${flyingCard.className || ''}`}
         card={flyingCard.card}
+        enlarged={preference.size !== 'standard'}
+        landingRef={flyingCard.isComputer === undefined ? null : landingRef}
         startRect={flyingCard.startRect}
         endRect={flyingCard.endRect}
         onComplete={flyingCard.onComplete}
@@ -2888,10 +2935,14 @@ export default function CribbageGame({ onLogout }) {
         className={flyingCard.className || 'flying-card'}
       />
     )}
-    <div className="min-h-screen bg-green-900 p-4">
+    <div data-card-size={preference.size === 'standard' ? undefined : preference.size} className="game-table min-h-screen bg-green-900 p-4">
+      {showSizes && <CardSizeDialog preference={preference} busy={busySizing}
+        close={() => { setShowSizes(false); requestAnimationFrame(() => menuButton.current?.focus()); }} />}
+      {preference.pending && busySizing && <div role="status" className="fixed top-2 left-2 bg-gray-900 text-white p-2 z-50">Size changes after animation</div>}
       {/* Three-dot menu in top right */}
       <div className="fixed top-4 right-4 z-50">
         <button
+          ref={menuButton} aria-label="Game menu" aria-expanded={showMenu}
           onClick={() => setShowMenu(!showMenu)}
           className="bg-green-700 hover:bg-green-600 text-white w-10 h-10 rounded-lg text-xl font-bold shadow-lg border border-green-600 transition-colors flex items-center justify-center"
         >
@@ -2906,7 +2957,11 @@ export default function CribbageGame({ onLogout }) {
               className="fixed inset-0 z-40"
               onClick={() => setShowMenu(false)}
             />
-            <div className="absolute right-0 mt-2 w-48 bg-gray-800 rounded-lg shadow-xl border border-gray-700 z-50 overflow-hidden">
+            <div className="absolute right-0 mt-2 w-48 max-w-[90vw] bg-gray-800 rounded-lg shadow-xl border border-gray-700 z-50 max-h-[calc(100dvh-5rem)] overflow-y-auto">
+              <button className="w-full px-4 py-3 text-left text-white hover:bg-gray-700 border-b border-gray-700"
+                onClick={() => { setShowMenu(false); setShowSizes(true); }}>
+                Card Size <span className="block text-sm text-emerald-300">{preference.label}</span>
+              </button>
               <button
                 onClick={() => {
                   setShowMenu(false);
@@ -3022,7 +3077,7 @@ export default function CribbageGame({ onLogout }) {
                   <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-orange-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
-                  I'm Stuck
+                  I&apos;m Stuck
                 </button>
               )}
 
@@ -3239,7 +3294,7 @@ export default function CribbageGame({ onLogout }) {
                               <div className="text-xl">{computerCutCard.suit}</div>
                             </div>
                           </div>
-                          <div className="text-xs text-gray-400 mt-1">Computer's cut</div>
+                          <div className="text-xs text-gray-400 mt-1">Computer&apos;s cut</div>
                         </div>
                       </div>
                       <Button onClick={proceedToDeal} className="bg-green-600 hover:bg-green-700 text-lg px-6 py-3">
@@ -3380,7 +3435,7 @@ export default function CribbageGame({ onLogout }) {
                           {entry.type === 'go' && (
                             <>
                               <span className="font-bold">{entry.player === 'player' ? 'You' : 'CPU'}:</span>
-                              {' '}"Go" at {entry.count}
+                              {' '}&quot;Go&quot; at {entry.count}
                             </>
                           )}
                           {entry.type === 'points' && (
@@ -3476,7 +3531,7 @@ export default function CribbageGame({ onLogout }) {
                     <div className="text-sm mb-2">
                       {showCribHere ? "Crib (Computer's):" : gameState === 'dealing' ? "Computer's Hand:" : `Computer's Hand: ${gameState === 'play' ? `${computerPlayHand.length} cards` : ''}`}
                     </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4">
+                    <div className="hand-region flex flex-wrap items-center justify-center gap-2 sm:gap-4">
                       {/* Deck pile when computer is dealer */}
                       {dealer === 'computer' && gameState === 'dealing' && (() => {
                         const remaining = Math.max(0, 12 - dealtPlayerCards.length - dealtComputerCards.length);
@@ -3498,7 +3553,7 @@ export default function CribbageGame({ onLogout }) {
                       {dealer === 'computer' && (gameState === 'cribSelect' || gameState === 'play' || gameState === 'counting') && (handsCountedThisRound < 2 || cribRevealPhase === 'revealing') && (() => {
                         const pileCount = gameState === 'cribSelect' ? cribCardsInPile : 4;
                         return (
-                        <div ref={cribPileRef} className="flex flex-col items-center">
+                        <div ref={cribPileRef} data-crib-pile className="flex flex-col items-center">
                           <div className="relative w-12 h-16 cursor-pointer" onClick={() => setShowCardBackPreview(true)}>
                             {pileCount === 0 ? (
                               <div className="opacity-40">
@@ -3518,9 +3573,9 @@ export default function CribbageGame({ onLogout }) {
                         </div>
                         );
                       })()}
-                      <div className="grid">
+                      <div className="hand-stack grid">
                         {/* Hand cards - always rendered to maintain container size; invisible during crib reveal */}
-                        <div ref={computerHandRef} className={`col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1 ${showCribHere ? 'invisible' : ''}`}>
+                        <div ref={computerHandRef} className={`hand-row col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1 ${showCribHere ? 'invisible' : ''}`}>
                           {(gameState === 'dealing' ? computerHand :
                             gameState === 'counting' || gameState === 'gameOver' ? computerHand :
                             gameState === 'play' ? computerPlayHand :
@@ -3541,9 +3596,9 @@ export default function CribbageGame({ onLogout }) {
                         </div>
                         {/* Crib cards - same grid cell so cell expands to fit both */}
                         {showCribHere && (
-                          <div ref={cribDisplayRef} className="col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1">
-                            {(cribRevealPhase === 'revealing' ? cribRevealedCards : crib).map((card, idx) => (
-                              <div key={idx} style={{ marginTop: idx % 2 === 1 ? '4px' : '0' }}>
+                          <div ref={cribDisplayRef} className="hand-row col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1">
+                            {(cribRevealPhase === 'revealing' && preference.size === 'standard' ? cribRevealedCards : crib).map((card, idx) => (
+                              <div key={idx} style={{ marginTop: idx % 2 === 1 ? '4px' : '0', visibility: cribRevealPhase === 'revealing' && idx >= cribRevealedCards.length ? 'hidden' : undefined }}>
                                 <PlayingCard card={card} highlighted={cribHighlighted} />
                               </div>
                             ))}
@@ -3562,19 +3617,21 @@ export default function CribbageGame({ onLogout }) {
                     <div className="bg-green-700 rounded p-4">
                       {/* Computer's played cards */}
                       <div className="mb-3">
-                        <div className="text-xs mb-1">Computer's plays:</div>
-                        <div ref={computerPlayAreaRef} className="flex flex-wrap justify-center [&>*:not(:first-child)]:-ml-2 min-h-[40px]">
+                        <div className="text-xs mb-1">Computer&apos;s plays:</div>
+                        <div ref={computerPlayAreaRef} className="play-row flex flex-wrap justify-center [&>*:not(:first-child)]:-ml-2 min-h-[40px]">
                           {computerPlayedCards.map((card, idx) => (
                             <div key={idx} className={idx === landingCardIndex && landingIsComputer ? 'animate-[cardLand_0.3s_ease-out]' : ''} style={{ marginTop: idx % 2 === 1 ? '3px' : '0' }}>
                               <PlayedCard card={card} />
                             </div>
                           ))}
+                          {preference.size !== 'standard' && flyingCard?.isComputer === true &&
+                            <div ref={landingRef} className="played-card invisible" style={{ marginTop: computerPlayedCards.length % 2 ? 3 : 0 }} />}
                         </div>
                       </div>
                       {/* Player's played cards */}
                       <div>
                         <div className="text-xs mb-1">Your plays:</div>
-                        <div ref={playerPlayAreaRef} className="flex flex-wrap justify-center [&>*:not(:first-child)]:-ml-2 min-h-[40px]">
+                        <div ref={playerPlayAreaRef} className="play-row flex flex-wrap justify-center [&>*:not(:first-child)]:-ml-2 min-h-[40px]">
                           {playerPlayedCards.map((card, idx) => (
                             <div
                               key={idx}
@@ -3584,6 +3641,8 @@ export default function CribbageGame({ onLogout }) {
                               <PlayedCard card={card} />
                             </div>
                           ))}
+                          {preference.size !== 'standard' && flyingCard?.isComputer === false &&
+                            <div ref={landingRef} className="played-card invisible" style={{ marginTop: playerPlayedCards.length % 2 ? 3 : 0 }} />}
                         </div>
                       </div>
                     </div>
@@ -3631,10 +3690,11 @@ export default function CribbageGame({ onLogout }) {
                     <div className="text-sm mb-2">
                       {showCribHere ? "Crib (Yours):" : gameState === 'dealing' ? 'Your Hand:' : `Your Hand: (${gameState === 'play' ? playerPlayHand.length : gameState === 'counting' ? 4 : playerHand.length} cards)`}
                     </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4">
-                      <div className="grid">
-                        {/* Hand cards - always rendered to maintain container size; invisible during crib reveal */}
-                        <div ref={playerHandContainerRef} className={`col-start-1 row-start-1 flex justify-center overflow-visible [&>*:not(:first-child)]:-ml-1 ${showCribHere ? 'invisible' : ''}`}>
+                    <div className="hand-region flex flex-wrap items-center justify-center gap-2 sm:gap-4">
+                      <div className="hand-stack grid">
+                        {gameState === 'play' && peggingSelectedCard && preference.size !== 'standard' &&
+                          <div className="col-start-1 row-start-2 text-center text-sm text-cyan-200 w-0 min-w-full">Tap again to play, or tap another card</div>}
+                        <div ref={playerHandContainerRef} className={`hand-row col-start-1 row-start-1 flex justify-center overflow-visible [&>*:not(:first-child)]:-ml-1 ${showCribHere ? 'invisible' : ''}`}>
                           {(gameState === 'dealing' ? playerHand :
                             gameState === 'cribSelect' ? playerHand :
                             gameState === 'play' ? playerPlayHand :
@@ -3655,7 +3715,7 @@ export default function CribbageGame({ onLogout }) {
                             }}>
                               {gameState === 'play' && peggingSelectedCard &&
                                peggingSelectedCard.rank === card.rank && peggingSelectedCard.suit === card.suit && (
-                                <div className="absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap bg-gray-900 text-cyan-300 text-xs px-2 py-1 rounded shadow-lg border border-cyan-400/30 z-10 pointer-events-none">
+                                <div className="peg-hint absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap bg-gray-900 text-cyan-300 text-xs px-2 py-1 rounded shadow-lg border border-cyan-400/30 z-10 pointer-events-none">
                                   Tap again to play, or tap another card
                                 </div>
                               )}
@@ -3698,9 +3758,9 @@ export default function CribbageGame({ onLogout }) {
                         </div>
                         {/* Crib cards - same grid cell so cell expands to fit both */}
                         {showCribHere && (
-                          <div ref={cribDisplayRef} className="col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1">
-                            {(cribRevealPhase === 'revealing' ? cribRevealedCards : crib).map((card, idx) => (
-                              <div key={idx} style={{ marginTop: idx % 2 === 1 ? '4px' : '0' }}>
+                          <div ref={cribDisplayRef} className="hand-row col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1">
+                            {(cribRevealPhase === 'revealing' && preference.size === 'standard' ? cribRevealedCards : crib).map((card, idx) => (
+                              <div key={idx} style={{ marginTop: idx % 2 === 1 ? '4px' : '0', visibility: cribRevealPhase === 'revealing' && idx >= cribRevealedCards.length ? 'hidden' : undefined }}>
                                 <PlayingCard card={card} highlighted={cribHighlighted} />
                               </div>
                             ))}
@@ -3728,7 +3788,7 @@ export default function CribbageGame({ onLogout }) {
                       {dealer === 'player' && (gameState === 'cribSelect' || gameState === 'play' || gameState === 'counting') && (handsCountedThisRound < 2 || cribRevealPhase === 'revealing') && (() => {
                         const pileCount = gameState === 'cribSelect' ? cribCardsInPile : 4;
                         return (
-                        <div ref={cribPileRef} className="flex flex-col items-center">
+                        <div ref={cribPileRef} data-crib-pile className="flex flex-col items-center">
                           <div className="relative w-12 h-16 cursor-pointer" onClick={() => setShowCardBackPreview(true)}>
                             {pileCount === 0 ? (
                               <div className="opacity-40">
@@ -3789,7 +3849,7 @@ export default function CribbageGame({ onLogout }) {
                         Wrong Muggins Call!
                       </div>
                       <div className="text-sm text-gray-300">
-                        Computer's count was correct. Choose penalty below.
+                        Computer&apos;s count was correct. Choose penalty below.
                       </div>
                       <div className="text-xs text-gray-400 mt-2">
                         This preference will be saved for future games
@@ -3970,14 +4030,14 @@ export default function CribbageGame({ onLogout }) {
         )}
 
         {/* Bottom padding to account for sticky action bar */}
-        {gameState !== 'menu' && requiredAction.requiresButton && (
-          <div className="h-20" />
+        {showActions && (
+          <div style={{ height: "var(--action-height, 5rem)" }} />
         )}
       </div>
 
       {/* Sticky action bar - always visible at bottom on mobile */}
-      {gameState !== 'menu' && requiredAction.requiresButton && (
-        <div className="fixed bottom-0 left-0 right-0 bg-gray-900/95 border-t border-gray-700 p-3 z-40 backdrop-blur-sm">
+      {showActions && (
+        <div ref={actionBar} className="game-actions fixed bottom-0 left-0 right-0 bg-gray-900/95 border-t border-gray-700 p-3 z-40 backdrop-blur-sm">
           <div className="max-w-md mx-auto text-center">
             <ActionButtons
               requiredAction={requiredAction}
