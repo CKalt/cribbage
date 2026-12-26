@@ -39,9 +39,9 @@
 
 Give players a **Card size** setting in the existing three-dot menu, available before and during a hand. Show a sample 10♥ and A♠ beside the choices so players can judge both rank and suit. Keep today’s appearance as Standard. Offer Large and Extra Large with predictable wrapping on phones.
 
-**Implementation status** · 2026-12-21 11:15 EST · Mac crib · adjustable-card-sizes · Code committed as 4f98c7c for EC2 testing. Push, staging deployment, broader verification and acceptance pending. Live release requires separate approval.
+**Implementation status** · 2026-12-26 17:39 EST · crib · adjustable-card-sizes · Animation correction 4ed33a7 verified and committed on the Mac. Push and beta deployment pending. Last verified EC2 beta b237 and live b236.
 
-**Next action** — Chris pushes the test branch and confirms whether the existing multiplayer beta may be temporarily replaced. Verify separate storage and rollback before staging. Complete Steps 4.1 and 4.2 before live release.
+**Next action** — Chris pushes adjustable-card-sizes from the Mac, then deploys the correction to the crib EC2 beta only. Retest Extra Large pegging there before acceptance. Steps 4.1 and 4.2 remain open.
 
 [Back to TOC](#toc-0)
 
@@ -183,6 +183,8 @@ Measure the rendered bottom bar when its buttons change or wrap. Replace the fix
 
 - [x] Step 3.3: Keep flights aligned during resizing 🤖
 
+2026-12-26 17:33 EST — Reproduced missed pegging landings during scrolling. Mounted the overlay after the table and tracked actual slot bounds for all three sizes. Reserved played and crib cards, aligned the pile offsets, matched discard selection order and sequenced delayed computer discards before the cut. Scoring and turn rules unchanged.
+
 2026-12-12 18:02 EST — Extra Large pegging measured 60×84 to 40×56. Resizing mid-flight yielded one 10 and count 10. Moved the existing resume debug log inside its variable scope to allow count verification.
 
 Measure the actual deck, card, crib and played-card destination immediately before each flight for either dealer. Pass explicit dimensions and type into the body portal. Replace the fixed shrink ratio for enlarged pegging with measured start and destination geometry. Ensure the selected card measurement includes its visual transform only once. Refresh the cached crib pile position after reflow.
@@ -205,6 +207,8 @@ Keep automated results, player acceptance, commit and deployment as separate mil
 
 - [ ] Step 4.1: Exercise the layout matrix 🤖
 
+2026-12-26 17:33 EST — Mac production build passed with synthetic sign-in and mocked game APIs. All 24 isolated Chromium checks passed. Measured final positions and dimensions within one CSS pixel for deal, discard, both pegging rows and crib reveal at all three sizes. Covered scrolling, narrow and desktop layouts, double tap and Play Card. Changed-file lint had 0 errors and 15 warnings. No physical device or EC2 acceptance testing of this correction.
+
 2026-12-19 11:38 EST — Mac build passed. All ten isolated Chromium tests passed including first choice, confirmation, reload, enlarged sizing and wrapping. Broader scenarios below remain pending.
 
 2026-12-12 18:06 EST — Mac crib synthetic Chromium fixtures on port 3314. Nine tests passed twice (18/18) after guarding simultaneous CPU and player discard flights. Covered five viewports across three presets, wrap boundary, 200% root text, saved preferences, Cancel, Escape, blocked writes, action clearance, both deals, discard, rotation while pegging and count resume for both dealers. Added score grid and status wrapping for narrow widths. Mac build and git diff --check passed. Changed JS/JSX had zero lint errors. Project lint still has 19 errors and 32 warnings. Remaining checks include actual browser zoom, full Go, muggins and next-deal progression, changing the setting during each flight type, and broader isolated regressions. No live services tested.
@@ -226,6 +230,14 @@ On a phone and desktop, start with Standard, switch to Large and Extra Large and
 ## Step 4.3: Record approval and hand off deployment 🤖👤
 
 - [ ] Step 4.3: Record approval and hand off deployment 🤖👤
+
+- [x] Step 4.3.1: Deploy a separate EC2 test instance 🤖
+
+2026-12-26 17:39 EST — Chris approved the commit. Recorded animation fix 4ed33a7 on adjustable-card-sizes. Push, beta rollout and player acceptance remain pending.
+
+2026-12-22 16:07 EST — Chris requested a running test instance on the live crib EC2 host. Verified the release archive checksum for fa1685c, matched package and lock files and built with a memory limit. PM2 cribbage-card-test runs independently on port 3001 with fresh data and beta Cognito settings. Beta and live share Cognito. Public HTTPS game and login routes returned 200 on both sites. Beta reported v0.3.0-b237-20261221 and live reported v0.3.0-b236-20260522 with unchanged PID 4038246. No authenticated playthrough performed. PM2 monitors the test process. Reboot persistence was not changed. For approved rollback, stop only cribbage-card-test and restart the preserved cribbage-beta process at 6bc4fd0, then verify beta b21 and the live version. Leave test saves intact.
+
+2026-12-21 15:02 EST — Chris confirmed push and approved temporarily replacing multiplayer beta. Mac tracking ref fa1685c records update by push. EC2 PM2 under chris has separate checkouts, dependencies and writable beta storage with no shared top-level data entries. Both configurations name the same Cognito pool. Beta rollback is multiplayer 6bc4fd0 on port 3001. Preserve existing missing data/.gitkeep, identical in both trees. Remote ggmap lacks crib shortcuts, so resolve beta via the running PM2 working directory in a subshell. No EC2 write or restart performed.
 
 2026-12-21 11:15 EST — Chris requested a separate EC2 test endpoint. Mac code commit 4f98c7c carries v0.3.0-b237-20261221. Nginx on the crib EC2 host routes the live site to port 3000 and beta.cribbage.chrisk.com to port 3001. Beta currently serves multiplayer b21. The hostname SSH key differs from the Mac record. The address matched the existing trusted IP key. Read-only inspection confirmed both listeners. The documented EC2 login lacks ggmap and the service owner login was unavailable. Test storage and authentication isolation are unverified. No server changes made.
 
