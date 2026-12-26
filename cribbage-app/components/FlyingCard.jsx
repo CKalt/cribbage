@@ -10,11 +10,11 @@ import { useCardBack } from './CardBackContext';
  *
  * @param {object} card - Card object { rank, suit, value }
  * @param {object} startRect - Source getBoundingClientRect() { top, left, width, height }
- * @param {object} endRect - Target getBoundingClientRect() { top, left }
+ * @param {Element} target - Reserved deal or crib reveal card
  * @param {function} onComplete - Called when animation finishes
  * @param {boolean} faceDown - Show card back instead of face
  */
-export default function FlyingCard({ card, enlarged, landingRef, startRect, endRect, onComplete, faceDown = false, className = 'flying-card' }) {
+export default function FlyingCard({ card, enlarged, landingRef, startRect, target, offset, onComplete, faceDown = false, className = 'flying-card' }) {
   const ref = useRef(null);
   const completedRef = useRef(false);
   const cardBack = useCardBack();
@@ -27,19 +27,26 @@ export default function FlyingCard({ card, enlarged, landingRef, startRect, endR
     if (onComplete) onComplete();
   };
 
-  // Measure after React removes the source and lays out the new played slot.
+  // Follow scrolling and reflow without restarting the animation or its timer.
   useLayoutEffect(() => {
     const node = ref.current;
-    if (!enlarged || !node || className !== 'flying-card') return;
-    const target = landingRef?.current || document.querySelector('[data-crib-pile] > div');
-    if (!target || !startRect.width || !startRect.height) return;
-    const rect = target.getBoundingClientRect();
-    node.style.transformOrigin = 'top left';
-    node.style.setProperty('--fly-x', (rect.left - startRect.left) + 'px');
-    node.style.setProperty('--fly-y', (rect.top - startRect.top) + 'px');
-    node.style.setProperty('--land-x', rect.width / startRect.width);
-    node.style.setProperty('--land-y', rect.height / startRect.height);
-  }, [enlarged, landingRef, startRect, className]);
+    const destination = target || landingRef.current;
+    if (!node || !destination) return;
+    const style = getComputedStyle(node);
+    const width = parseFloat(style.width);
+    const height = parseFloat(style.height);
+    let frame;
+    const measure = () => {
+      const rect = destination.getBoundingClientRect();
+      node.style.setProperty('--fly-x', (rect.left + (offset?.left ?? 0) - startRect.left) + 'px');
+      node.style.setProperty('--fly-y', (rect.top + (offset?.top ?? 0) - startRect.top) + 'px');
+      node.style.setProperty('--land-x', rect.width / width);
+      node.style.setProperty('--land-y', rect.height / height);
+      frame = requestAnimationFrame(measure);
+    };
+    measure();
+    return () => cancelAnimationFrame(frame);
+  }, [target, landingRef, offset, startRect]);
 
   useEffect(() => {
     completedRef.current = false;
@@ -52,10 +59,7 @@ export default function FlyingCard({ card, enlarged, landingRef, startRect, endR
     };
   }, [onComplete]);
 
-  if (!card || !startRect || !endRect) return null;
-
-  const flyX = endRect.left - startRect.left;
-  const flyY = endRect.top - startRect.top;
+  if (!card || !startRect) return null;
 
   const isRed = card.suit === '♥' || card.suit === '♦';
 
@@ -72,8 +76,7 @@ export default function FlyingCard({ card, enlarged, landingRef, startRect, endR
         left: startRect.left,
         width: w,
         height: h,
-        '--fly-x': `${flyX}px`,
-        '--fly-y': `${flyY}px`,
+        transformOrigin: 'top left',
       }}
       onAnimationEnd={fireOnce}
     >

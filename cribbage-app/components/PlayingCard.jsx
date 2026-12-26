@@ -72,13 +72,13 @@ export default function PlayingCard({
 /**
  * Renders a small played card (for play area)
  */
-export function PlayedCard({ card }) {
+export function PlayedCard({ card, ref }) {
   if (!card) return null;
 
   const isRed = card.suit === '♥' || card.suit === '♦';
 
   return (
-    <div className={`shrink-0 bg-white rounded border border-gray-300 shadow-sm played-card px-1 py-0.5 text-xs min-w-[1.5rem] font-bold flex flex-col items-center leading-tight ${
+    <div ref={ref} className={`shrink-0 bg-white rounded border border-gray-300 shadow-sm played-card px-1 py-0.5 text-xs min-w-[1.5rem] font-bold flex flex-col items-center leading-tight ${
       isRed ? 'text-red-600' : 'text-black'
     }`}>
       <span>{card.rank}</span>

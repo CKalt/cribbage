@@ -111,23 +111,48 @@ test('rotation during pegging lands once', async ({page}) => {
   await expect(page.getByText('Count: 10',{exact:true})).toBeVisible()
 })
 
-for (const dealer of ['player','computer']) {
-  test(dealer+' deal and counts', async ({page}) => {
+for (const [dealer,size] of [['player','Large'],['computer','Large'],['computer','Extra Large'],['player','Standard']]) {
+  test(size+' '+dealer+' deal and counts', async ({page}) => {
     await page.setViewportSize({width:320,height:568})
     await resume(page,dealer,'cutting')
-    await choose(page,'Large')
+    await choose(page,size)
+    await page.evaluate(dealer => {
+      window.deals = []
+      window.discards = []
+      document.addEventListener('animationend', event => {
+        const a = event.target.getBoundingClientRect()
+        if (event.animationName === 'dealCardFly') {
+          const i = window.deals.length
+          const row = document.querySelectorAll('.hand-row')[(i + Number(dealer === 'computer')) % 2]
+          const b = row.children[Math.floor(i/2)].querySelector('.hand-card').getBoundingClientRect()
+          window.deals.push(Math.max(...['left','top','width','height'].map(key=>Math.abs(a[key]-b[key]))))
+        } else if (event.animationName === 'cardFly') {
+          const b = document.querySelector('[data-crib-pile] > div').getBoundingClientRect()
+          const i = window.discards.length
+          window.discards.push(Math.max(Math.abs(a.left-b.left-i*2),Math.abs(a.top-b.top-i*4),
+            Math.abs(a.width-b.width),Math.abs(a.height-b.height)))
+        }
+      }, true)
+    },dealer)
     await page.getByText(/Deal the Cards|Let Computer Deal/).click()
-    await expect(page.locator(hand).first()).toHaveCSS('width','100px')
+    await page.locator(hand).first().waitFor({state:'attached'})
     await page.setViewportSize({width:390,height:844})
     await expect(page.locator(hand+' span').first()).toHaveText('10')
     await expect(page.getByText('Select 2 more cards',{exact:true})).toBeVisible()
-    await page.locator(hand).first().click()
+    const deals = await page.evaluate(()=>window.deals)
+    expect(deals).toHaveLength(12)
+    expect(Math.max(...deals)).toBeLessThan(1)
     await page.locator(hand).last().click()
+    await page.locator(hand).first().click()
     await page.locator('.game-actions button').first().click()
     await expect(page.locator(hand)).not.toHaveCount(6)
+    const discards = await page.evaluate(()=>window.discards)
+    expect(discards).toHaveLength(4)
+    expect(Math.max(...discards)).toBeLessThan(1)
     for (const count of [0,1,2]) {
       await resume(page,dealer,'counting',count)
-      await expect(page.locator('.hand-row:visible .hand-card').first()).toHaveCSS('width','100px')
+      const card = page.locator('.hand-row:visible .hand-card').first()
+      await expect(card).toHaveCSS('font-size',{'Standard':'18px','Large':'44px','Extra Large':'52px'}[size])
     }
   })
 }
@@ -191,3 +216,65 @@ test('first choice explains the menu and persists after reload', async ({page}) 
   await expect(page.getByRole('button',{name:'Game menu'})).toBeVisible()
   await expect(dialog).toHaveCount(0)
 })
+
+for (const size of ['Standard', 'Large', 'Extra Large']) {
+  for (const mode of ['first','wrapped','desktop']) {
+    test(size + ' ' + mode + ' pegging flights match both played cards', async ({page}) => {
+      const wrapped = mode === 'wrapped'
+      await page.setViewportSize(mode === 'desktop' ? {width:1366,height:768} : {width:390,height:844})
+      if (wrapped) {
+        const prior = ['A','6','7'].map(rank=>({rank,suit:'♠',value:Number(rank)||1}))
+        page.extra = {playerPlayedCards:prior,computerPlayedCards:prior.map(card=>({...card,suit:'♦'}))}
+      }
+      await resume(page,'player','play')
+      await choose(page,size)
+      await page.evaluate(() => {
+        window.landings = []
+        document.addEventListener('animationstart', event => {
+          if (event.animationName === 'cardFly') window.scrollBy(0, scrollY > 80 ? -80 : 80)
+        })
+        document.addEventListener('animationend', event => {
+          if (event.animationName !== 'cardFly') return
+          const {left,top,width,height} = event.target.getBoundingClientRect()
+          window.landings.push([left+scrollX,top+scrollY,width,height])
+        }, true)
+      })
+      const first = page.locator(hand).first()
+      await first.click()
+      if (wrapped) await page.getByRole('button',{name:'Play Card',exact:true}).click()
+      else await first.click()
+      for (const index of [1,0]) {
+        const card = page.locator('.play-row').nth(index).locator('.played-card:visible').nth(wrapped ? 3 : 0)
+        await card.waitFor()
+        await card.evaluate(el => Promise.all(el.parentElement.getAnimations().map(a=>a.finished)))
+        const errors = await card.evaluate((el,i) => {
+          const {left,top,width,height} = el.getBoundingClientRect()
+          return [left+scrollX,top+scrollY,width,height].map((v,j)=>Math.abs(v-window.landings[i][j]))
+        },1-index)
+        expect(Math.max(...errors), 'position and size errors '+errors).toBeLessThan(1)
+      }
+    })
+  }
+}
+
+for (const size of ['Standard', 'Large', 'Extra Large']) {
+  test(size + ' crib reveal lands in all four slots', async ({page}) => {
+    await page.setViewportSize({width:390,height:844})
+    await resume(page,'computer','counting',1)
+    await choose(page,size)
+    await page.evaluate(() => {
+      window.errors = []
+      document.addEventListener('animationend', event => {
+        if (event.animationName !== 'cribCardFly') return
+        const row = document.querySelector('.hand-row.invisible + .hand-row')
+        const target = row.children[window.errors.length].querySelector('.hand-card')
+        const a = event.target.getBoundingClientRect()
+        const b = target.getBoundingClientRect()
+        window.errors.push(Math.max(...['left','top','width','height'].map(key=>Math.abs(a[key]-b[key]))))
+      }, true)
+    })
+    await page.getByRole('button',{name:/Accept \d/}).first().click()
+    await expect.poll(()=>page.evaluate(()=>window.errors.length),{timeout:9000}).toBe(4)
+    expect(Math.max(...await page.evaluate(()=>window.errors))).toBeLessThan(1)
+  })
+}
