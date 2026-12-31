@@ -21,3 +21,16 @@ export const DIFFICULTY_PROFILES = {
     overcountRange: 2,
   },
 };
+
+// A successful challenge ends deliberate counting mistakes until the next game.
+export function computerClaim(score, profile, computerCaught, random) {
+  if (computerCaught || score === 0) return score;
+  if (profile.overcountRate && random() < profile.overcountRate) {
+    return score + Math.ceil(random() * profile.overcountRange);
+  }
+  if (random() < profile.countingErrorRate) {
+    const delta = random() < 0.5 ? -profile.countingErrorRange : profile.countingErrorRange;
+    return Math.max(0, score + delta);
+  }
+  return score;
+}

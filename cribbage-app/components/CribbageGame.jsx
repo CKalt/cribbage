@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { createDeck, shuffleDeck } from '@/lib/deck';
 import { calculateHandScore, calculatePeggingScore } from '@/lib/scoring';
 import { computerSelectCrib, computerSelectPlay, DIFFICULTY_PROFILES } from '@/lib/ai';
+import { computerClaim } from '@/lib/ai/difficulty';
 import { aiRandom } from '@/lib/ai/rng';
 import { rankOrder } from '@/lib/constants';
 import {
@@ -127,6 +128,7 @@ export default function CribbageGame({ onLogout }) {
   const [lastGoPlayer, setLastGoPlayer] = useState(null);
   const [peggingHistory, setPeggingHistory] = useState([]); // Track all pegging plays for review
   const [showPeggingSummary, setShowPeggingSummary] = useState(false);
+  const [computerCaught, setComputerCaught] = useState(false);
   const [countingHistory, setCountingHistory] = useState([]); // Track hand/crib counts for review
   const [showCountingHistory, setShowCountingHistory] = useState(false); // Toggle counting history panel
   const [computerCountingHand, setComputerCountingHand] = useState(null); // Track what computer is currently counting
@@ -283,7 +285,7 @@ export default function CribbageGame({ onLogout }) {
       playerPlayHand, computerPlayHand,
       playerPlayedCards, computerPlayedCards,
       allPlayedCards, currentCount, lastPlayedBy, lastGoPlayer,
-      peggingHistory, countingHistory, computerCountingHand,
+      peggingHistory, countingHistory, computerCountingHand, computerCaught,
       countingTurn, handsCountedThisRound, counterIsComputer,
       computerClaimedScore, actualScore, pendingCountContinue,
       playerCutCard, computerCutCard, cutResultReady,
@@ -299,7 +301,7 @@ export default function CribbageGame({ onLogout }) {
     playerPlayHand, computerPlayHand,
     playerPlayedCards, computerPlayedCards,
     allPlayedCards, currentCount, lastPlayedBy, lastGoPlayer,
-    peggingHistory, countingHistory, computerCountingHand,
+    peggingHistory, countingHistory, computerCountingHand, computerCaught,
     countingTurn, handsCountedThisRound, counterIsComputer,
     computerClaimedScore, actualScore, pendingCountContinue,
     computerKeptHand, computerDiscardCards, computerDiscardDone, cribCardsInPile,
@@ -590,6 +592,7 @@ export default function CribbageGame({ onLogout }) {
     if (restored.lastPlayedBy !== undefined) setLastPlayedBy(restored.lastPlayedBy);
     if (restored.lastGoPlayer !== undefined) setLastGoPlayer(restored.lastGoPlayer);
     if (restored.peggingHistory) setPeggingHistory(restored.peggingHistory);
+    setComputerCaught(restored.computerCaught === true);
     if (restored.countingHistory) setCountingHistory(restored.countingHistory);
     if (restored.computerCountingHand !== undefined) setComputerCountingHand(restored.computerCountingHand);
     if (restored.countingTurn !== undefined) setCountingTurn(restored.countingTurn);
@@ -645,9 +648,12 @@ export default function CribbageGame({ onLogout }) {
         correctCounterIsComputer = (dlr === 'computer');
         correctCountingTurn = 'crib';
         setCribRevealPhase('done');
-        // Clear stale actualScore from previous count so ScoreSelector renders
-        setActualScore(null);
-        setComputerClaimedScore(null);
+        // Keep a pending crib claim (including zero), never replay the dealer's hand.
+        if (dlr !== 'computer' || restored.computerCountingHand?.handType !== 'crib' ||
+            restored.computerClaimedScore == null || !restored.actualScore) {
+          setActualScore(null);
+          setComputerClaimedScore(null);
+        }
         setPendingScore(null);
       }
 
@@ -705,11 +711,11 @@ export default function CribbageGame({ onLogout }) {
           setActualScore(null);
           setShowBreakdown(false);
         }
-        if (restored.computerClaimedScore) {
+        if (restored.computerClaimedScore != null) {
           console.log(`[Resume] Clearing stale computerClaimedScore`);
           setComputerClaimedScore(null);
         }
-      } else if (hands < 3 && correctCounterIsComputer === true && restored.actualScore && !restored.computerClaimedScore) {
+      } else if (hands < 3 && correctCounterIsComputer === true && restored.actualScore && restored.computerClaimedScore == null) {
         // Computer's turn but has stale actualScore from player's previous count (bug #79)
         console.log(`[Resume] Clearing stale actualScore blocking computer counting`);
         setActualScore(null);
@@ -966,6 +972,7 @@ export default function CribbageGame({ onLogout }) {
 
   // Start new game
   const startNewGame = () => {
+    setComputerCaught(false);
     setCardBack(pickCardBack(Date.now(), disabledCardBacksRef.current));
     const newDeck = shuffleDeck(createDeck());
     setDeck(newDeck);
@@ -2367,16 +2374,9 @@ export default function CribbageGame({ onLogout }) {
     }
     setPrevHandScore(score);
 
-    let claimed = score;
     const profile = DIFFICULTY_PROFILES[aiDifficulty] || DIFFICULTY_PROFILES.normal;
-    if (profile.overcountRate && aiRandom() < profile.overcountRate && score > 0) {
-      // Deliberate overcount bluff (currently disabled for Expert — net handicap vs muggins callers)
-      const bluff = Math.ceil(aiRandom() * profile.overcountRange);
-      claimed = score + bluff;
-      addDebugLog(`Computer bluffing overcount: actual ${score}, claiming ${claimed}`);
-    } else if (aiRandom() < profile.countingErrorRate && score > 0) {
-      const error = aiRandom() < 0.5 ? -profile.countingErrorRange : profile.countingErrorRange;
-      claimed = Math.max(0, score + error);
+    const claimed = computerClaim(score, profile, computerCaught, aiRandom);
+    if (claimed !== score) {
       addDebugLog(`Computer making counting error: actual ${score}, claiming ${claimed}`);
     }
 
@@ -2389,6 +2389,7 @@ export default function CribbageGame({ onLogout }) {
   // When user accepts, computer gets what they claimed (that's the muggins rule -
   // if you don't challenge an over-count, they get away with it)
   const acceptComputerCount = () => {
+    if (playerMadeCountDecision || !actualScore || computerClaimedScore === null) return;
     addDebugLog(`acceptComputerCount() - claimed: ${computerClaimedScore}, actual: ${actualScore?.score}, handsCountedThisRound: ${handsCountedThisRound}, dealer: ${dealer}`);
 
     setPlayerMadeCountDecision(true);
@@ -2486,12 +2487,17 @@ export default function CribbageGame({ onLogout }) {
 
   // Object to computer's count
   const objectToComputerCount = () => {
+    if (playerMadeCountDecision || !actualScore || computerClaimedScore === null) return;
     const { score, breakdown } = actualScore;
     addDebugLog(`Object to computer count: claimed=${computerClaimedScore}, actual=${score}`);
 
     setPlayerMadeCountDecision(true);
 
-    // Add to counting history (for all objection cases)
+    // The original count scores first. Reaching 121 ends the game immediately.
+    const undercount = computerClaimedScore < score;
+    if (undercount && addPoints('computer', computerClaimedScore, 'undercount').gameEnded) return;
+
+    const mugginsPoints = Math.abs(score - computerClaimedScore);
     if (computerCountingHand) {
       setCountingHistory(prev => [...prev, {
         player: 'computer',
@@ -2501,31 +2507,28 @@ export default function CribbageGame({ onLogout }) {
         claimed: computerClaimedScore,
         actual: score,
         breakdown,
-        objected: true
+        objected: true,
+        mugginsPoints
       }]);
     }
 
-    if (computerClaimedScore > score) {
-      // Correct muggins call - computer overcounted
-      const mugginsPoints = computerClaimedScore - score;
-      setMessage(`MUGGINS! Computer overcounted: claimed ${computerClaimedScore} but actual is ${score}. Computer gets 0, you get ${mugginsPoints}!`);
+    if (mugginsPoints > 0) {
+      setComputerCaught(true);
       setShowBreakdown(true);
-
-      const { gameEnded } = addPoints('player', mugginsPoints, 'muggins');
-
+      setMessage(undercount
+        ? `Muggins! The computer claimed ${computerClaimedScore} of ${score}. You get the missing ${mugginsPoints}.`
+        : `MUGGINS! Computer overcounted: claimed ${computerClaimedScore} but actual is ${score}. Computer gets 0, you get ${mugginsPoints}!`);
       logGameEvent('MUGGINS', {
-        caughtPlayer: 'computer',
-        claimed: computerClaimedScore,
-        actual: score,
-        mugginsPoints: mugginsPoints,
-        breakdown: breakdown
+        caughtPlayer: 'computer', claimed: computerClaimedScore, actual: score, mugginsPoints, breakdown
       });
-
-      // If game ended due to win, stop processing
-      if (gameEnded) return;
+      if (addPoints('player', mugginsPoints, 'muggins').gameEnded) return;
 
       const newHandsCountedThisRound = handsCountedThisRound + 1;
       setHandsCountedThisRound(newHandsCountedThisRound);
+      if (undercount) {
+        setPendingCountContinue({ type: 'undercount', newHandsCountedThisRound });
+        return;
+      }
       addDebugLog(`Computer overcount caught. Hands counted now: ${newHandsCountedThisRound}`);
 
       setTimeout(() => {
@@ -2561,7 +2564,7 @@ export default function CribbageGame({ onLogout }) {
           startCribReveal();
         }
       }, 5000);
-    } else if (computerClaimedScore === score) {
+    } else {
       // Wrong muggins call - computer was correct
       const newHandsCountedThisRound = handsCountedThisRound + 1;
       setHandsCountedThisRound(newHandsCountedThisRound);
@@ -2575,21 +2578,6 @@ export default function CribbageGame({ onLogout }) {
       }
 
       applyWrongMugginsResult(preference, { score, claimed: computerClaimedScore, newHandsCountedThisRound });
-    } else {
-      // Computer undercounted - player's objection reveals they could have had more
-      setPlayerMadeCountDecision(true);
-      setMessage(`Computer undercounted! They claimed ${computerClaimedScore} but could have had ${score}. They get ${computerClaimedScore} points.`);
-      const { gameEnded } = addPoints('computer', computerClaimedScore, 'undercount');
-      setShowBreakdown(true);
-
-      // If game ended due to win, stop processing
-      if (gameEnded) return;
-
-      const newHandsCountedThisRound = handsCountedThisRound + 1;
-      setHandsCountedThisRound(newHandsCountedThisRound);
-
-      // Let user review the breakdown at their own pace - they click Continue when ready
-      setPendingCountContinue({ type: 'undercount', newHandsCountedThisRound });
     }
   };
 
@@ -2636,7 +2624,7 @@ export default function CribbageGame({ onLogout }) {
         clearTimeout(timer);
       };
     }
-  }, [counterIsComputer, gameState, pendingScore, actualScore, computerClaimedScore, isProcessingCount, handsCountedThisRound, dealer, countingTurn, cribRevealPhase]);
+  }, [counterIsComputer, gameState, pendingScore, actualScore, computerClaimedScore, isProcessingCount, handsCountedThisRound, dealer, countingTurn, cribRevealPhase, computerCaught, aiDifficulty]);
 
   // Recovery: if game was restored with all 3 hands counted, deal next hand.
   // Uses needsRecoveryDealRef (set ONLY in restore code) to avoid firing during
@@ -2670,7 +2658,7 @@ export default function CribbageGame({ onLogout }) {
       setShowBreakdown(false);
     }
     if (gameState === 'counting' && counterIsComputer === true &&
-        actualScore && !computerClaimedScore && !isProcessingCount) {
+        actualScore && computerClaimedScore === null && !isProcessingCount) {
       console.log('[Recovery] Clearing stale actualScore blocking computer counting',
         { actualScore, handsCountedThisRound, counterIsComputer });
       setActualScore(null);
@@ -3402,6 +3390,9 @@ export default function CribbageGame({ onLogout }) {
                               )}
                             </span>
                           </div>
+                          {entry.mugginsPoints > 0 && (
+                            <div className="text-yellow-300">Muggins! You +{entry.mugginsPoints}</div>
+                          )}
                           <div className="text-gray-300">
                             Cards: {entry.cards.join(', ')} + {entry.cutCard}
                           </div>
@@ -3752,7 +3743,7 @@ export default function CribbageGame({ onLogout }) {
                     actualScore hasn't been set yet (normal) OR actualScore is stale from
                     a previous count sub-phase (pendingCountContinue is null — during normal
                     gameplay they're always set together in the same React batch). Bug #77. */}
-                {gameState === 'counting' && (!actualScore || !pendingCountContinue) && !pendingScore && !computerClaimedScore &&
+                {gameState === 'counting' && (!actualScore || !pendingCountContinue) && !pendingScore && computerClaimedScore === null &&
                  counterIsComputer === false && (
                   <div className={`mb-4 ${cribRevealPhase === 'revealing' ? 'invisible' : ''}`}>
                     <ScoreSelector onSelect={(score) => submitPlayerCount(score)} />

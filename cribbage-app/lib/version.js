@@ -1,11 +1,13 @@
 // Single source of truth for app version
-export const APP_VERSION = 'v0.3.0-b237-20261221';
+export const APP_VERSION = 'v0.3.0-b238-20261231';
 export const RELEASE_NOTE = `Thank you for playing Cribbage! 🎴
 
 New in this release:
 - Choose Standard, Large or Extra Large cards when you first play.
 - Change your choice anytime from the three-dot menu → Card Size.
 - Larger hands wrap to fit narrow screens.
+- Call Muggins on a computer undercount to claim the missed points.
+- After you earn Muggins points, the computer counts accurately for the rest of the game.
 
 Happy playing!`;
 
