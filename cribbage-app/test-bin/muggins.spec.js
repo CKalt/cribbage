@@ -18,6 +18,12 @@ async function resume(page, overrides = {}) {
   }
   await page.addInitScript(()=>localStorage.setItem('cribbage-card-size','standard'))
   await page.goto(origin)
+  await page.getByText('Resume Game',{exact:false}).first().waitFor()
+  const review = page.getByRole('dialog',{name:'Review your settings'})
+  if (await review.isVisible()) {
+    await review.getByText('Apply',{exact:true}).click()
+    await review.getByText('Got it',{exact:true}).click()
+  }
   await page.getByText('Resume Game',{exact:false}).first().click()
 }
 
@@ -128,4 +134,28 @@ test('both modes stop mistakes after a catch and resume in a fresh game', () => 
     expect(computerClaim(5,profile,true,roll)).toBe(5)
     expect(computerClaim(5,profile,false,roll)).not.toBe(5)
   }
+})
+
+test('the menu edits an existing penalty and restores the prompt', async ({page}) => {
+  await page.goto(origin)
+  await page.evaluate(()=>localStorage.setItem('mugginsPreference','2-points'))
+  await resume(page,{computerClaimedScore:5})
+  const menu = page.getByRole('button',{name:'Game menu'})
+  const setting = page.getByRole('combobox',{name:'Muggins Penalty'})
+  await menu.click()
+  await expect(setting).toHaveValue('2-points')
+  await setting.selectOption('no-penalty')
+  await scores(page,17,15)
+  await resume(page,{computerClaimedScore:5})
+  await challenge(page)
+  await scores(page,17,20)
+  await menu.click()
+  await expect(setting).toHaveValue('no-penalty')
+  await setting.selectOption('')
+  await resume(page,{computerClaimedScore:5})
+  await challenge(page)
+  await page.getByRole('button',{name:'2 Point Penalty'}).click()
+  await scores(page,17,22)
+  await menu.click()
+  await expect(setting).toHaveValue('2-points')
 })

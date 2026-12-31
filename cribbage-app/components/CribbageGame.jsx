@@ -25,7 +25,7 @@ import {
 // Import UI components
 import CribbageBoard from './CribbageBoard';
 import PlayingCard, { PlayedCard, LargeCard, CutCard } from './PlayingCard';
-import CardSizeDialog, { useCardSize } from './CardSize';
+import CardSizeDialog, { useCardSize, PenaltySetting } from './CardSize';
 import GameMessage from './GameMessage';
 import GameStatus from './GameStatus';
 import ScoreBreakdown from './ScoreBreakdown';
@@ -218,19 +218,21 @@ export default function CribbageGame({ onLogout }) {
   // Forfeit state
   const [showForfeitConfirm, setShowForfeitConfirm] = useState(false);
 
-  // Get muggins penalty preference from localStorage
-  const getMugginsPreference = () => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('mugginsPreference'); // 'no-penalty' or '2-points' or null
-    }
-    return null;
-  };
+  const [mugginsPenalty, setMugginsPenalty] = useState(() => {
+    try {
+      const saved = localStorage.getItem('mugginsPreference');
+      return ['no-penalty', '2-points'].includes(saved) ? saved : '';
+    } catch { return ''; }
+  });
+  const [penaltySessionOnly, setPenaltySessionOnly] = useState(false);
 
-  // Save muggins penalty preference to localStorage
-  const saveMugginsPreference = (preference) => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('mugginsPreference', preference);
-    }
+  const saveMugginsPreference = (choice) => {
+    setMugginsPenalty(choice);
+    try {
+      if (choice) localStorage.setItem('mugginsPreference', choice);
+      else localStorage.removeItem('mugginsPreference');
+      setPenaltySessionOnly(false);
+    } catch { setPenaltySessionOnly(true); }
   };
 
   // AI difficulty preference (persists across sessions)
@@ -2569,7 +2571,7 @@ export default function CribbageGame({ onLogout }) {
       const newHandsCountedThisRound = handsCountedThisRound + 1;
       setHandsCountedThisRound(newHandsCountedThisRound);
 
-      const preference = getMugginsPreference();
+      const preference = mugginsPenalty;
       if (!preference) {
         // First time - ask for preference
         setPendingWrongMugginsResult({ score, claimed: computerClaimedScore, newHandsCountedThisRound });
@@ -2824,7 +2826,12 @@ export default function CribbageGame({ onLogout }) {
   const busySizing = !!flyingCard || gameState === 'dealing' ||
     discardingCards.length > 0 || cribRevealPhase === 'revealing';
   const preference = useCardSize(busySizing);
-  const [showSizes, setShowSizes] = useState(preference.firstVisit);
+  const reviewKey = 'crib-settings-reviewed:' + (user?.attributes?.sub || user?.username);
+  const [reviewSettings, setReviewSettings] = useState(() => {
+    try { return localStorage.getItem(reviewKey) !== APP_VERSION; }
+    catch { return true; }
+  });
+  const [showSizes, setShowSizes] = useState(preference.firstVisit || reviewSettings);
   const landingRef = useRef(null);
   const menuButton = useRef(null);
   const actionBar = useRef(null);
@@ -2851,7 +2858,15 @@ export default function CribbageGame({ onLogout }) {
     <>
     <div data-card-size={preference.size === 'standard' ? undefined : preference.size} className="game-table min-h-screen bg-green-900 p-4">
       {showSizes && <CardSizeDialog preference={preference} busy={busySizing}
-        close={() => { setShowSizes(false); requestAnimationFrame(() => menuButton.current?.focus()); }} />}
+        review={reviewSettings} penalty={mugginsPenalty} savePenalty={saveMugginsPreference}
+        close={() => {
+          if (reviewSettings) {
+            try { localStorage.setItem(reviewKey, APP_VERSION); } catch { /* Session only. */ }
+            setReviewSettings(false);
+          }
+          setShowSizes(false);
+          requestAnimationFrame(() => menuButton.current?.focus());
+        }} />}
       {preference.pending && busySizing && <div role="status" className="fixed top-2 left-2 bg-gray-900 text-white p-2 z-50">Size changes after animation</div>}
       {/* Three-dot menu in top right */}
       <div className="fixed top-4 right-4 z-50">
@@ -2876,6 +2891,11 @@ export default function CribbageGame({ onLogout }) {
                 onClick={() => { setShowMenu(false); setShowSizes(true); }}>
                 Card Size <span className="block text-sm text-emerald-300">{preference.label}</span>
               </button>
+              <div className="px-4 py-3 text-white border-b border-gray-700">
+                <PenaltySetting value={mugginsPenalty} onChange={saveMugginsPreference}
+                  disabled={showMugginsPreferenceDialog} />
+                {penaltySessionOnly && <p role="status" className="text-xs">Applies in this tab until reload.</p>}
+              </div>
               <button
                 onClick={() => {
                   setShowMenu(false);
@@ -3775,7 +3795,7 @@ export default function CribbageGame({ onLogout }) {
                         Computer&apos;s count was correct. Choose penalty below.
                       </div>
                       <div className="text-xs text-gray-400 mt-2">
-                        This preference will be saved for future games
+                        Change this later in Menu → Muggins Penalty.
                       </div>
                     </div>
                   </div>

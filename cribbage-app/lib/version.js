@@ -8,6 +8,7 @@ New in this release:
 - Larger hands wrap to fit narrow screens.
 - Call Muggins on a computer undercount to claim the missed points.
 - After you earn Muggins points, the computer counts accurately for the rest of the game.
+- Change the penalty for a wrong call in Menu → Muggins Penalty.
 
 Happy playing!`;
 
