@@ -33,15 +33,15 @@
 <a id="toc-14"></a>
 - [ ] [Step 4.2: Play through both dealer positions 👤](#step-42-play-through-both-dealer-positions-👤)
 <a id="toc-15"></a>
-- [ ] [Step 4.3: Record approval and hand off deployment 🤖👤](#step-43-record-approval-and-hand-off-deployment-🤖👤)
+- [x] [Step 4.3: Record approval and hand off deployment 🤖👤](#step-43-record-approval-and-hand-off-deployment-🤖👤)
 
 ## Overview
 
 Give players a **Card size** setting in the existing three-dot menu, available before and during a hand. Show a sample 10♥ and A♠ beside the choices so players can judge both rank and suit. Keep today’s appearance as Standard. Offer Large and Extra Large with predictable wrapping on phones.
 
-**Implementation status** · 2026-12-26 17:39 EST · crib · adjustable-card-sizes · Animation correction 4ed33a7 verified and committed on the Mac. Push and beta deployment pending. Last verified EC2 beta b237 and live b236.
+**Implementation status** · 2026-12-31 17:54 EST · crib · Live b238 deployed from adjustable-card-sizes commit 049024e. EC2 beta remains b237.
 
-**Next action** — Chris pushes adjustable-card-sizes from the Mac, then deploys the correction to the crib EC2 beta only. Retest Extra Large pegging there before acceptance. Steps 4.1 and 4.2 remain open.
+**Next action** — Finish remaining manual checks in Steps 4.1 and 4.2. Chris approved this release. The crib push exception applies on the Mac.
 
 [Back to TOC](#toc-0)
 
@@ -207,6 +207,8 @@ Keep automated results, player acceptance, commit and deployment as separate mil
 
 - [ ] Step 4.1: Exercise the layout matrix 🤖
 
+2026-12-31 17:54 EST — Mac production build passed. All 37 isolated Chromium tests passed, including report 151, wins at 121, saved claims, penalty changes, both AI levels, per-player review, legacy polling and animation geometry. Lint reported 13 warnings and zero errors. Physical device and broader game acceptance remain separate.
+
 2026-12-26 17:33 EST — Mac production build passed with synthetic sign-in and mocked game APIs. All 24 isolated Chromium checks passed. Measured final positions and dimensions within one CSS pixel for deal, discard, both pegging rows and crib reveal at all three sizes. Covered scrolling, narrow and desktop layouts, double tap and Play Card. Changed-file lint had 0 errors and 15 warnings. No physical device or EC2 acceptance testing of this correction.
 
 2026-12-19 11:38 EST — Mac build passed. All ten isolated Chromium tests passed including first choice, confirmation, reload, enlarged sizing and wrapping. Broader scenarios below remain pending.
@@ -229,9 +231,17 @@ On a phone and desktop, start with Standard, switch to Large and Extra Large and
 
 ## Step 4.3: Record approval and hand off deployment 🤖👤
 
-- [ ] Step 4.3: Record approval and hand off deployment 🤖👤
+- [x] Step 4.3: Record approval and hand off deployment 🤖👤
+
+2026-12-31 17:54 EST — Chris approved production release with Muggins, menu changes and first-launch review. Mac commits 09cd2b0 and 049024e pushed on adjustable-card-sizes. EC2 build-1798757533412 serves https://cribbage.chrisk.com through PM2 cribbage-web-b238 on loopback 3318. Nginx keeps all API requests except version on the existing cribbage process at 3000. Keep both processes running. The Git main branch was not changed. No PM2 startup or shared process dump changes made. After reboot verify both processes and restore the b238 web service from the release archive directory if needed.
+
+The pre-switch data backup is under pre-switch in the b238 working directory. All 15 statistics records matched and 10 saves remained. An active b236 game continued saving without score loss. All legacy assets were retained. Public HTML matched the candidate and all referenced CSS and JS returned 200. A simulated account with writes blocked verified both choices, instructions and persistence on the public build. For rollback restore the Nginx cribbage.conf.pre-b238 backup, validate and gracefully reload Nginx. Keep player data in place.
 
 - [x] Step 4.3.1: Deploy a separate EC2 test instance 🤖
+
+2026-12-26 17:54 EST — Chris approved the public beta switch. PM2 cribbage-card-test-c4d6d7a serves build-1798325035334 on port 3001. Public HTML and animation CSS matched the candidate SHA-256 checksums. Both sites returned 200 for game, login and version. Live PID 4038246 unchanged. Beta retains its separate saves through the previous release directory. Preserve that directory. For rollback stop the new process and restart cribbage-card-test. PM2 reboot persistence unchanged. Authenticated acceptance pending.
+
+2026-12-26 17:44 EST — Chris confirmed push and the Mac tracking reflog recorded c4d6d7a by push. Verified EC2 archive checksum and matching dependency manifests. Built build-1798325035334 and tested on loopback port 3315. Game, login and version returned 200 and the served CSS included measured crib flight scaling. Temporary process stopped. Candidate reuses existing beta data through a symlink, so retain the previous beta directory. Live data remains separate. Public beta and live processes unchanged. Public rollout and acceptance pending.
 
 2026-12-26 17:39 EST — Chris approved the commit. Recorded animation fix 4ed33a7 on adjustable-card-sizes. Push, beta rollout and player acceptance remain pending.
 
