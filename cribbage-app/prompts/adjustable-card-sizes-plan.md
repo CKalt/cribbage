@@ -39,9 +39,9 @@
 
 Give players a **Card size** setting in the existing three-dot menu, available before and during a hand. Show a sample 10♥ and A♠ beside the choices so players can judge both rank and suit. Keep today’s appearance as Standard. Offer Large and Extra Large with predictable wrapping on phones.
 
-**Implementation status** · 2026-12-31 23:22 EST · crib · Report #152 fixed on adjustable-card-sizes in 2b2d52f. Deployment pending. EC2 live remains b238 and beta b237.
+**Implementation status** · 2026-12-31 23:29 EST · crib · Pushed #152 in 2b2d52f and #153–154 in aa17955 on adjustable-card-sizes. EC2 live still serves b238.
 
-**Next action** — Obtain deployment approval for #152 and finish the manual checks in Steps 4.1 and 4.2.
+**Next action** — Obtain deployment approval for #152–154 and finish the manual checks in Steps 4.1 and 4.2.
 
 [Back to TOC](#toc-0)
 
@@ -116,6 +116,8 @@ Make the setting reversible and independent of game state. Keep enlarged choices
 ## Step 2.1: Define dimensions for each card role 🤖
 
 - [x] Step 2.1: Define dimensions for each card role 🤖
+
+2026-12-31 23:29 EST — Reports #153 and #154 · Replaced conflicting display classes on both cut card faces with a single inline flex column. The suit sits below the rank.
 
 2026-12-31 23:22 EST — Report #152 supersedes the fixed comparison sizes for enlarged settings. The starter reference hand now uses ordinary hand cards. Dealer comparisons and all five cut reveals use the selected enlarged dimensions and type. Standard cut reveals and comparisons retain their original sizes. Adjusted deck clearance, starter centering and the isometric tap target.
 
@@ -208,6 +210,8 @@ Keep automated results, player acceptance, commit and deployment as separate mil
 ## Step 4.1: Exercise the layout matrix 🤖
 
 - [ ] Step 4.1: Exercise the layout matrix 🤖
+
+2026-12-31 23:29 EST — Reports #153 and #154 · The counting regression test failed before the fix and passed afterward at all three sizes at 390×844. Verified the suit clears the rank and both are centered. Mac production build, changed-file lint and all 47 isolated Chromium checks passed. Physical phone acceptance pending.
 
 2026-12-31 23:22 EST — Report #152 · Mac production build and all 46 isolated Chromium tests passed, including four viewport widths, three sizes, both cutters, five reveal styles and final starter alignment. Changed-file lint had zero errors and 14 warnings. Physical phone verification remains pending.
 
