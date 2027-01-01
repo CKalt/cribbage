@@ -24,7 +24,7 @@ import {
 
 // Import UI components
 import CribbageBoard from './CribbageBoard';
-import PlayingCard, { PlayedCard, LargeCard, CutCard } from './PlayingCard';
+import PlayingCard, { PlayedCard, CutCard } from './PlayingCard';
 import CardSizeDialog, { useCardSize, PenaltySetting } from './CardSize';
 import GameMessage from './GameMessage';
 import GameStatus from './GameStatus';
@@ -33,7 +33,7 @@ import DebugPanel from './DebugPanel';
 import ScoreSelector from './ScoreSelector';
 import CorrectScoreCelebration from './CorrectScoreCelebration';
 import CelebrationToast from './CelebrationToast';
-import DeckCut from './DeckCut';
+import DeckCut, { RevealedCard } from './DeckCut';
 import ActionButtons from './ActionButtons';
 import FlyingCard from './FlyingCard';
 import BugReportViewer from './BugReportViewer';
@@ -3211,25 +3211,13 @@ export default function CribbageGame({ onLogout }) {
                   {/* Result cards side by side once both have cut */}
                   {cutResultReady && (
                     <div className="flex flex-col items-center gap-4">
-                      <div className="flex justify-center gap-8">
-                        <div className="text-center">
-                          <div className={`rounded-lg shadow-lg flex items-center justify-center border-2 bg-white ${playerCutCard.suit === '♥' || playerCutCard.suit === '♦' ? 'text-red-600 border-red-300' : 'text-black border-gray-300'}`} style={{ width: 64, height: 90 }}>
-                            <div className="text-center">
-                              <div className="text-2xl font-bold">{playerCutCard.rank}</div>
-                              <div className="text-xl">{playerCutCard.suit}</div>
-                            </div>
+                      <div className="dealer-cuts flex flex-wrap justify-center gap-8">
+                        {[playerCutCard, computerCutCard].map((card, index) => (
+                          <div key={index} className="flex flex-col items-center">
+                            <RevealedCard card={card} comparison />
+                            <div className="text-xs text-gray-400 mt-1">{index ? "Computer's cut" : 'Your cut'}</div>
                           </div>
-                          <div className="text-xs text-gray-400 mt-1">Your cut</div>
-                        </div>
-                        <div className="text-center">
-                          <div className={`rounded-lg shadow-lg flex items-center justify-center border-2 bg-white ${computerCutCard.suit === '♥' || computerCutCard.suit === '♦' ? 'text-red-600 border-red-300' : 'text-black border-gray-300'}`} style={{ width: 64, height: 90 }}>
-                            <div className="text-center">
-                              <div className="text-2xl font-bold">{computerCutCard.rank}</div>
-                              <div className="text-xl">{computerCutCard.suit}</div>
-                            </div>
-                          </div>
-                          <div className="text-xs text-gray-400 mt-1">Computer&apos;s cut</div>
-                        </div>
+                        ))}
                       </div>
                       <Button onClick={proceedToDeal} className="bg-green-600 hover:bg-green-700 text-lg px-6 py-3">
                         {dealer === 'player' ? 'Deal the Cards' : 'Let Computer Deal'}
@@ -3249,14 +3237,14 @@ export default function CribbageGame({ onLogout }) {
                   {/* Show hands for reference */}
                   <div className="mb-6">
                     <div className="text-sm text-gray-400 mb-2">Your hand:</div>
-                    <div className="flex justify-center gap-2">
-                      {playerHand.map((card, idx) => (
-                        <div key={idx} className={`bg-white rounded p-2 text-lg font-bold ${
-                          card.suit === '♥' || card.suit === '♦' ? 'text-red-600' : 'text-black'
-                        }`}>
-                          {card.rank}{card.suit}
+                    <div className="hand-region">
+                      <div className="hand-stack grid mx-auto">
+                        <div className="hand-row flex flex-wrap justify-center gap-2">
+                          {playerHand.map(card => (
+                            <PlayingCard key={card.rank + card.suit} card={card} revealed />
+                          ))}
                         </div>
-                      ))}
+                      </div>
                     </div>
                   </div>
 
@@ -3326,7 +3314,7 @@ export default function CribbageGame({ onLogout }) {
 
                 {/* Cut card */}
                 {cutCard && (
-                  <div className="text-center mb-4">
+                  <div className="flex flex-col items-center text-center mb-4">
                     <div className="text-sm mb-1">Cut Card:</div>
                     <CutCard card={cutCard} />
                   </div>

@@ -597,6 +597,10 @@
   }
 }
 
+/* Standard cut faces keep their original dimensions outside enlarged tables. */
+.cut-face { width: 80px; height: 112px; }
+.cut-face[data-comparison] { width: 64px; height: 90px; }
+
 /* Only the playing table and the independent preview opt into larger cards. */
 [data-card-size="large"] {
   --card-w: 6.25rem;
@@ -628,8 +632,14 @@
     scale: 1;
     transition-property: translate, box-shadow;
   }
+  .cut-face > div > div {
+    font-size: inherit;
+    line-height: inherit;
+    font-weight: bold;
+  }
+  .dealer-cuts { gap: var(--card-gap); }
   .hand-row > * { max-width: 100%; }
-  .hand-card { max-width: 100%; }
+  .hand-card:not(.cut-face) { max-width: 100%; }
   .hand-row .inline-block:has(> .hand-card) { display: block; }
   .played-card {
     width: var(--played-w);

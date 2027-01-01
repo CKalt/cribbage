@@ -290,3 +290,73 @@ test('returning players review saved settings once per version and user', async 
   await page.reload()
   await expect(dialog).toBeVisible()
 })
+
+for (const [name,width,height,font] of [['Standard'],['Large',100,140,44],['Extra Large',120,168,52]]) {
+  test(name+' dealer comparison and starter hand use the selected size', async ({page}) => {
+    await page.setViewportSize({width:320,height:568})
+    await resume(page,'computer','cutting')
+    await choose(page,name)
+    const cuts = page.locator('.dealer-cuts .cut-face')
+    await expect(cuts).toHaveCount(2)
+    for (const cut of await cuts.all()) {
+      await expect(cut).toHaveCSS('width',(width || 64)+'px')
+      await expect(cut).toHaveCSS('height',(height || 90)+'px')
+      await expect(cut.locator('div > div').last()).toHaveCSS('font-size',(font || 20)+'px')
+    }
+    await resume(page,'computer','cutForStarter')
+    const faces = page.locator('.hand-row .hand-card')
+    await expect(faces).toHaveCount(4)
+    for (const w of [320,390,480,844]) {
+      await page.setViewportSize({width:w,height:720})
+      const boxes = await faces.evaluateAll(nodes=>nodes.map(el=>({
+        width:el.offsetWidth,height:el.offsetHeight,top:el.offsetTop,
+        fits:el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight,
+        font:getComputedStyle(el).fontSize
+      })))
+      expect(boxes.every(box=>box.fits && box.font===(font||18)+'px')).toBe(true)
+      if (width) {
+        expect(boxes.every(box=>box.width===width && box.height===height)).toBe(true)
+        if (w<=390) expect(boxes.filter(box=>box.top===boxes[0].top)).toHaveLength(2)
+        if (w===844) expect(new Set(boxes.map(box=>box.top)).size).toBe(1)
+      }
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(w)
+    }
+    await choose(page,name==='Large'?'Extra Large':'Large')
+    await expect(faces.first()).toHaveCSS('width',name==='Large'?'120px':'100px')
+  })
+}
+
+for (const style of ['classic','angled','side-edge','isometric','book-open']) {
+  test('152: Extra Large starter reveal and final card, '+style,async ({page})=>{
+    await page.setViewportSize({width:390,height:844})
+    await page.addInitScript(style=>localStorage.setItem('cribbage-deckcut-style',style),style)
+    await resume(page,'computer','cutForStarter')
+    await choose(page,'Extra Large')
+    await page.locator('.cursor-pointer').filter({hasText:'TAP TO CUT'}).last().click()
+    const reveal = page.locator('.cut-face')
+    await expect(reveal).toHaveCSS('width','120px')
+    await expect(reveal).toHaveCSS('height','168px')
+    await expect(reveal.locator('div > div').last()).toHaveCSS('font-size','52px')
+    await expect.poll(async()=> {
+      const box=await reveal.boundingBox()
+      return box && Math.abs(box.x+box.width/2-195)<2 && Math.abs(box.height-168)<1
+    },{intervals:[50,100],timeout:2000}).toBe(true)
+    const starter = page.getByText('Cut Card:',{exact:true}).locator('..').locator('.hand-card')
+    await expect(starter).toHaveCSS('width','120px')
+    await expect(starter).toHaveCSS('height','168px')
+    const box = await starter.boundingBox()
+    expect(Math.abs(box.x + box.width / 2 - 195)).toBeLessThan(2)
+  })
+}
+
+test('152: computer cut uses the saved Large size', async ({page}) => {
+  await resume(page)
+  await choose(page,'Large')
+  await resume(page,'player','cutForStarter')
+  const reveal = page.locator('.cut-face')
+  await expect(reveal).toHaveCSS('width','100px')
+  await expect(reveal).toHaveCSS('height','140px')
+  const starter = page.getByText('Cut Card:',{exact:true}).locator('..').locator('.hand-card')
+  await expect(starter).toHaveCSS('width','100px')
+  await expect(starter).toHaveCSS('height','140px')
+})
