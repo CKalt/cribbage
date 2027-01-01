@@ -98,7 +98,7 @@ export function LargeCard({ card, placeholder = false }) {
   const isRed = card.suit === '♥' || card.suit === '♦';
 
   return (
-    <div className={`shrink-0 inline-block bg-white rounded px-3 py-2 text-2xl font-bold flex flex-col items-center leading-tight ${
+    <div className={`shrink-0 bg-white rounded px-3 py-2 text-2xl font-bold inline-flex flex-col items-center leading-tight ${
       isRed ? 'text-red-600' : 'text-black'
     }`}>
       <span>{card.rank}</span>
@@ -116,7 +116,7 @@ export function CutCard({ card }) {
   const isRed = card.suit === '♥' || card.suit === '♦';
 
   return (
-    <div className={`shrink-0 inline-block bg-white rounded hand-card px-2 py-1 text-xl font-bold flex flex-col items-center leading-tight ${
+    <div className={`shrink-0 bg-white rounded hand-card px-2 py-1 text-xl font-bold inline-flex flex-col items-center leading-tight ${
       isRed ? 'text-red-600' : 'text-black'
     }`}>
       <span>{card.rank}</span>

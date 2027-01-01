@@ -360,3 +360,19 @@ test('152: computer cut uses the saved Large size', async ({page}) => {
   await expect(starter).toHaveCSS('width','100px')
   await expect(starter).toHaveCSS('height','140px')
 })
+
+test('153/154: counting stacks and centers the starter suit below its rank at every size', async ({page}) => {
+  await page.setViewportSize({width:390,height:844})
+  await resume(page,'computer','counting')
+  const starter = page.getByText('Cut Card:',{exact:true}).locator('..').locator('.hand-card')
+  for (const size of ['Standard','Large','Extra Large']) {
+    await choose(page,size)
+    const [card,rank,suit] = await starter.evaluate(el =>
+      [el,...el.children].map(node => node.getBoundingClientRect().toJSON()))
+    expect(suit.top, size).toBeGreaterThanOrEqual(rank.bottom - 0.5)
+    for (const glyph of [rank,suit]) {
+      expect(Math.abs(glyph.x + glyph.width/2 - card.x - card.width/2), size).toBeLessThan(1)
+    }
+    expect(Math.abs(rank.top - card.top - (card.bottom - suit.bottom)), size).toBeLessThan(1)
+  }
+})
