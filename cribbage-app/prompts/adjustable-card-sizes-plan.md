@@ -39,9 +39,9 @@
 
 Give players a **Card size** setting in the existing three-dot menu, available before and during a hand. Show a sample 10♥ and A♠ beside the choices so players can judge both rank and suit. Keep today’s appearance as Standard. Offer Large and Extra Large with predictable wrapping on phones.
 
-**Implementation status** · 2026-12-31 23:56 EST · crib · EC2 live b239 deployed from adjustable-card-sizes commit 0021adb with fixes #152–154. Beta unchanged.
+**Implementation status** · 2027-01-01 01:04 EST · crib · Painted card back correction 83e5e53 on adjustable-card-sizes pending deployment. EC2 live b239 contains #152–154.
 
-**Next action** — Finish physical phone acceptance and remaining manual checks in Steps 4.1 and 4.2.
+**Next action** — Obtain deployment approval for the painted card back correction and finish physical phone acceptance and remaining manual checks in Steps 4.1 and 4.2.
 
 [Back to TOC](#toc-0)
 
@@ -116,6 +116,8 @@ Make the setting reversible and independent of game state. Keep enlarged choices
 ## Step 2.1: Define dimensions for each card role 🤖
 
 - [x] Step 2.1: Define dimensions for each card role 🤖
+
+2027-01-01 01:04 EST — The shared crop detector checks consecutive lines for the outer cream edge. Regenerate display bounds with the project virtual environment using python src/crop_painting.py --display-bounds. Only Harvest had excess canvas. Excluded 88 rows while preserving the full cream margin. Card previews now open above the game controls.
 
 2026-12-31 23:29 EST — Reports #153 and #154 · Replaced conflicting display classes on both cut card faces with a single inline flex column. The suit sits below the rank.
 
@@ -210,6 +212,8 @@ Keep automated results, player acceptance, commit and deployment as separate mil
 ## Step 4.1: Exercise the layout matrix 🤖
 
 - [ ] Step 4.1: Exercise the layout matrix 🤖
+
+2027-01-01 01:04 EST — All 17 originals and WebPs checked. Three crop tests and 48 isolated browser checks passed. After adjusting the rounded corners, rebuilt, reran the Harvest check and inspected the phone-sized preview. Lint reported 14 warnings and no errors. Physical phone and public acceptance pending.
 
 2026-12-31 23:56 EST — Release b239 passed all 47 isolated Chromium tests. Verified all 19 public page assets and a simulated counting hand at 390×844 using the public bundle with API calls and writes intercepted. The Extra Large 4♥ measured 120×168 with the heart below the rank.
 
