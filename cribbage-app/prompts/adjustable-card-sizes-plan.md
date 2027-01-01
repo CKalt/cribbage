@@ -39,9 +39,9 @@
 
 Give players a **Card size** setting in the existing three-dot menu, available before and during a hand. Show a sample 10♥ and A♠ beside the choices so players can judge both rank and suit. Keep today’s appearance as Standard. Offer Large and Extra Large with predictable wrapping on phones.
 
-**Implementation status** · 2026-12-31 17:54 EST · crib · Live b238 deployed from adjustable-card-sizes commit 049024e. EC2 beta remains b237.
+**Implementation status** · 2026-12-31 23:22 EST · crib · Report #152 fixed on adjustable-card-sizes in 2b2d52f. Deployment pending. EC2 live remains b238 and beta b237.
 
-**Next action** — Finish remaining manual checks in Steps 4.1 and 4.2. Chris approved this release. The crib push exception applies on the Mac.
+**Next action** — Obtain deployment approval for #152 and finish the manual checks in Steps 4.1 and 4.2.
 
 [Back to TOC](#toc-0)
 
@@ -116,6 +116,8 @@ Make the setting reversible and independent of game state. Keep enlarged choices
 ## Step 2.1: Define dimensions for each card role 🤖
 
 - [x] Step 2.1: Define dimensions for each card role 🤖
+
+2026-12-31 23:22 EST — Report #152 supersedes the fixed comparison sizes for enlarged settings. The starter reference hand now uses ordinary hand cards. Dealer comparisons and all five cut reveals use the selected enlarged dimensions and type. Standard cut reveals and comparisons retain their original sizes. Adjusted deck clearance, starter centering and the isometric tap target.
 
 2026-12-19 11:38 EST — Doubled enlarged dimensions and type at Chris’s request. Standard unchanged.
 
@@ -206,6 +208,8 @@ Keep automated results, player acceptance, commit and deployment as separate mil
 ## Step 4.1: Exercise the layout matrix 🤖
 
 - [ ] Step 4.1: Exercise the layout matrix 🤖
+
+2026-12-31 23:22 EST — Report #152 · Mac production build and all 46 isolated Chromium tests passed, including four viewport widths, three sizes, both cutters, five reveal styles and final starter alignment. Changed-file lint had zero errors and 14 warnings. Physical phone verification remains pending.
 
 2026-12-31 17:54 EST — Mac production build passed. All 37 isolated Chromium tests passed, including report 151, wins at 121, saved claims, penalty changes, both AI levels, per-player review, legacy polling and animation geometry. Lint reported 13 warnings and zero errors. Physical device and broader game acceptance remain separate.
 
