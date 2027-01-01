@@ -2,6 +2,7 @@
 
 // Shared components for deck cut rendering — used by DeckCut.jsx and DeckCutVariants.jsx
 
+import { PaintingFace } from './CardBack';
 import { useCardBack } from './CardBackContext';
 
 /**
@@ -22,8 +23,7 @@ export function DeckCardFace({ width = 120, height = 168 }) {
         className={baseClasses}
         style={{ width, height, backgroundColor: design.bgHex || '#fef3c7' }}
       >
-        <img
-          src={design.sceneImage}
+        <PaintingFace design={design}
           alt=""
           className="absolute inset-0 w-full h-full object-contain rounded-lg"
           draggable={false}

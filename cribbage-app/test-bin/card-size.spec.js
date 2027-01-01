@@ -10,7 +10,7 @@ async function resume(page,dealer='player',gameState='cribSelect',hands=0) {
   page.snapshot={...page.extra,
     deck:[...cards,...cpu,...cards],playerCutCard:cards[0],computerCutCard:cpu[2],cutResultReady:true,dealer,gameState,
     playerHand:hand,computerHand:cpu,playerPlayHand:hand,computerPlayHand:cpu,
-    playerScore:17,computerScore:15,cardBackId:'american-gothic',currentPlayer:'player',
+    playerScore:17,computerScore:15,cardBackId:page.extra?.cardBackId || 'american-gothic',currentPlayer:'player',
     handsCountedThisRound:hands,crib:cards.slice(2),cutCard:{rank:'J',suit:'♦',value:10}}
   await page.goto(origin)
   await page.getByText('Resume Game',{exact:false}).first().waitFor()
@@ -375,4 +375,29 @@ test('153/154: counting stacks and centers the starter suit below its rank at ev
     }
     expect(Math.abs(rank.top - card.top - (card.bottom - suit.bottom)), size).toBeLessThan(1)
   }
+})
+
+test('Harvest preview shows the full cream margin above the counting controls', async ({page}) => {
+  page.extra = {cardBackId:'tractor-benton'}
+  await page.setViewportSize({width:1000,height:620})
+  await resume(page,'computer','counting')
+  const pile = page.locator('[data-crib-pile] [aria-label="Harvest"]')
+  await expect(pile).toHaveCount(4)
+  await pile.last().click()
+  const close = page.getByRole('button',{name:'Close card preview'})
+  const preview = close.locator('..')
+  const painting = preview.getByRole('img',{name:'Harvest'})
+  await expect(painting).toHaveAttribute('viewBox','0 0 400 575')
+  for (const width of [1000,390]) {
+    await page.setViewportSize({width,height:620})
+    await expect(preview).toHaveCSS('background-color','rgb(0, 0, 0)')
+    expect(await preview.evaluate(el => el.contains(document.elementFromPoint(innerWidth/2,innerHeight-10)))).toBe(true)
+    await expect(painting).toBeInViewport({ratio:0.99})
+    const box = await painting.boundingBox()
+    expect(box.width/box.height).toBeCloseTo(400/575,2)
+  }
+  await preview.getByText('About the Style').click()
+  await expect(preview.getByText(/In the style of Thomas Hart Benton/)).toBeVisible()
+  await close.click()
+  await expect(close).toHaveCount(0)
 })

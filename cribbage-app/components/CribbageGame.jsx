@@ -40,7 +40,7 @@ import BugReportViewer from './BugReportViewer';
 import AdminPanel from './AdminPanel';
 import Leaderboard from './Leaderboard';
 import { CardBackContext } from './CardBackContext';
-import CardBack, { CardBackPreview } from './CardBack';
+import CardBack, { CardBackPreview, PaintingFace } from './CardBack';
 import { pickCardBack, getCardBackById } from '@/lib/cardBacks';
 import { APP_VERSION } from '@/lib/version';
 import { celebrateHand, celebratePegging, celebrateGameEnd, celebrateCut } from '@/lib/celebrations';
@@ -3467,7 +3467,7 @@ export default function CribbageGame({ onLogout }) {
                               <div key={i} className={`absolute ${cardBack.sceneImage ? '' : `${cardBack.bg} border-2 ${cardBack.border}`} rounded overflow-hidden flex items-center justify-center`}
                                 style={{ width: '40px', height: '56px', top: `${-i * 2}px`, left: `${i * 1}px`, ...(cardBack.sceneImage ? { backgroundColor: cardBack.bgHex || '#fef3c7' } : {}) }}
                               >
-                                {cardBack.sceneImage ? <img src={cardBack.sceneImage} alt="" className="absolute inset-0 w-full h-full object-contain rounded" draggable={false} /> : <><div className="absolute inset-0" style={{ background: cardBack.pattern }} />{cardBack.type === 'fullcard' ? (cardBack.sceneSvg ? <div className="absolute inset-0" dangerouslySetInnerHTML={{ __html: cardBack.sceneSvg }} /> : <span className="relative select-none" style={{ fontSize: '40px', lineHeight: 1, transform: 'scaleY(1.4)' }}>{cardBack.centerIcon}</span>) : <span className={`relative ${cardBack.iconColor} select-none ${cardBack.centerIcon.length > 1 ? 'text-lg' : 'text-sm'}`}>{cardBack.centerIcon}</span>}</>}
+                                {cardBack.sceneImage ? <PaintingFace design={cardBack} alt="" className="absolute inset-0 w-full h-full object-contain rounded" draggable={false} /> : <><div className="absolute inset-0" style={{ background: cardBack.pattern }} />{cardBack.type === 'fullcard' ? (cardBack.sceneSvg ? <div className="absolute inset-0" dangerouslySetInnerHTML={{ __html: cardBack.sceneSvg }} /> : <span className="relative select-none" style={{ fontSize: '40px', lineHeight: 1, transform: 'scaleY(1.4)' }}>{cardBack.centerIcon}</span>) : <span className={`relative ${cardBack.iconColor} select-none ${cardBack.centerIcon.length > 1 ? 'text-lg' : 'text-sm'}`}>{cardBack.centerIcon}</span>}</>}
                               </div>
                             ))}
                           </div>
@@ -3708,7 +3708,7 @@ export default function CribbageGame({ onLogout }) {
                               <div key={i} className={`absolute ${cardBack.sceneImage ? '' : `${cardBack.bg} border-2 ${cardBack.border}`} rounded overflow-hidden flex items-center justify-center`}
                                 style={{ width: '40px', height: '56px', top: `${-i * 2}px`, left: `${i * 1}px`, ...(cardBack.sceneImage ? { backgroundColor: cardBack.bgHex || '#fef3c7' } : {}) }}
                               >
-                                {cardBack.sceneImage ? <img src={cardBack.sceneImage} alt="" className="absolute inset-0 w-full h-full object-contain rounded" draggable={false} /> : <><div className="absolute inset-0" style={{ background: cardBack.pattern }} />{cardBack.type === 'fullcard' ? (cardBack.sceneSvg ? <div className="absolute inset-0" dangerouslySetInnerHTML={{ __html: cardBack.sceneSvg }} /> : <span className="relative select-none" style={{ fontSize: '40px', lineHeight: 1, transform: 'scaleY(1.4)' }}>{cardBack.centerIcon}</span>) : <span className={`relative ${cardBack.iconColor} select-none ${cardBack.centerIcon.length > 1 ? 'text-lg' : 'text-sm'}`}>{cardBack.centerIcon}</span>}</>}
+                                {cardBack.sceneImage ? <PaintingFace design={cardBack} alt="" className="absolute inset-0 w-full h-full object-contain rounded" draggable={false} /> : <><div className="absolute inset-0" style={{ background: cardBack.pattern }} />{cardBack.type === 'fullcard' ? (cardBack.sceneSvg ? <div className="absolute inset-0" dangerouslySetInnerHTML={{ __html: cardBack.sceneSvg }} /> : <span className="relative select-none" style={{ fontSize: '40px', lineHeight: 1, transform: 'scaleY(1.4)' }}>{cardBack.centerIcon}</span>) : <span className={`relative ${cardBack.iconColor} select-none ${cardBack.centerIcon.length > 1 ? 'text-lg' : 'text-sm'}`}>{cardBack.centerIcon}</span>}</>}
                               </div>
                             ))}
                           </div>

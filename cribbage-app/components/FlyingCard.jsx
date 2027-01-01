@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { PaintingFace } from './CardBack';
 import { useCardBack } from './CardBackContext';
 
 /**
@@ -86,7 +87,7 @@ export default function FlyingCard({ card, enlarged, landingRef, startRect, targ
           style={{ width: w, height: h, ...(cardBack.sceneImage ? { backgroundColor: cardBack.bgHex || '#fef3c7' } : {}) }}
         >
           {cardBack.sceneImage ? (
-            <img src={cardBack.sceneImage} alt="" className="absolute inset-0 w-full h-full object-contain rounded" draggable={false} />
+            <PaintingFace design={cardBack} alt="" className="absolute inset-0 w-full h-full object-contain rounded" draggable={false} />
           ) : (
             <>
               <div className="absolute inset-0 rounded" style={{ background: cardBack.pattern }} />

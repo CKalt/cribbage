@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { getAllCardBacks } from '@/lib/cardBacks';
-import { CardBackPreview } from './CardBack';
+import { CardBackPreview, PaintingFace } from './CardBack';
 import CuttingSampler from './CuttingSampler';
 
 /**
@@ -252,7 +252,7 @@ export default function AdminPanel({ isOpen, onClose, userEmail }) {
                             onClick={() => setPreviewDesign(design)}
                           >
                             {design.sceneImage ? (
-                              <img src={design.sceneImage} alt={design.name} className="absolute inset-0 w-full h-full object-contain rounded" draggable={false} />
+                              <PaintingFace design={design} alt={design.name} className="absolute inset-0 w-full h-full object-contain rounded" draggable={false} />
                             ) : (<>
                             <div
                               className="absolute inset-0 rounded"
