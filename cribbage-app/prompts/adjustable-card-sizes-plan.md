@@ -39,9 +39,9 @@
 
 Give players a **Card size** setting in the existing three-dot menu, available before and during a hand. Show a sample 10♥ and A♠ beside the choices so players can judge both rank and suit. Keep today’s appearance as Standard. Offer Large and Extra Large with predictable wrapping on phones.
 
-**Implementation status** · 2026-12-31 23:29 EST · crib · Pushed #152 in 2b2d52f and #153–154 in aa17955 on adjustable-card-sizes. EC2 live still serves b238.
+**Implementation status** · 2026-12-31 23:56 EST · crib · EC2 live b239 deployed from adjustable-card-sizes commit 0021adb with fixes #152–154. Beta unchanged.
 
-**Next action** — Obtain deployment approval for #152–154 and finish the manual checks in Steps 4.1 and 4.2.
+**Next action** — Finish physical phone acceptance and remaining manual checks in Steps 4.1 and 4.2.
 
 [Back to TOC](#toc-0)
 
@@ -211,6 +211,8 @@ Keep automated results, player acceptance, commit and deployment as separate mil
 
 - [ ] Step 4.1: Exercise the layout matrix 🤖
 
+2026-12-31 23:56 EST — Release b239 passed all 47 isolated Chromium tests. Verified all 19 public page assets and a simulated counting hand at 390×844 using the public bundle with API calls and writes intercepted. The Extra Large 4♥ measured 120×168 with the heart below the rank.
+
 2026-12-31 23:29 EST — Reports #153 and #154 · The counting regression test failed before the fix and passed afterward at all three sizes at 390×844. Verified the suit clears the rank and both are centered. Mac production build, changed-file lint and all 47 isolated Chromium checks passed. Physical phone acceptance pending.
 
 2026-12-31 23:22 EST — Report #152 · Mac production build and all 46 isolated Chromium tests passed, including four viewport widths, three sizes, both cutters, five reveal styles and final starter alignment. Changed-file lint had zero errors and 14 warnings. Physical phone verification remains pending.
@@ -240,6 +242,8 @@ On a phone and desktop, start with Standard, switch to Large and Extra Large and
 ## Step 4.3: Record approval and hand off deployment 🤖👤
 
 - [x] Step 4.3: Record approval and hand off deployment 🤖👤
+
+2026-12-31 23:56 EST — Chris approved the live rollout of #152–154. Pushed 0021adb, checked archive integrity and dependency manifests, built build-1798779282709 on EC2 and retained all 52 prior assets. The EC2 login lacked a crib shortcut, so temporary shell mappings used verified process directories. PM2 cribbage-web-b239 serves loopback 3319. Nginx validated and reloaded gracefully. Public HTML matched the candidate and the version endpoint confirmed b239. The original API stayed on 3000, beta remained on 3001 and b238 stayed available on 3318. Compared against the restricted pre-switch backup in the b239 release. All 15 statistics records matched and all 10 saves remained, including an older b236 session that advanced two points after the switch. For rollback restore the cribbage.conf.pre-b239 backup, validate and gracefully reload Nginx without touching game data. Shared PM2 startup configuration was left unchanged. Verify b239 and the API after reboot.
 
 2026-12-31 17:54 EST — Chris approved production release with Muggins, menu changes and first-launch review. Mac commits 09cd2b0 and 049024e pushed on adjustable-card-sizes. EC2 build-1798757533412 serves https://cribbage.chrisk.com through PM2 cribbage-web-b238 on loopback 3318. Nginx keeps all API requests except version on the existing cribbage process at 3000. Keep both processes running. The Git main branch was not changed. No PM2 startup or shared process dump changes made. After reboot verify both processes and restore the b238 web service from the release archive directory if needed.
 
