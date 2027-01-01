@@ -1,10 +1,8 @@
 // Single source of truth for app version
-export const APP_VERSION = 'v0.3.0-b242-20270101';
+export const APP_VERSION = 'v0.3.0-b243-20270101';
 export const RELEASE_NOTE = `Thank you for playing Cribbage! 🎴
 
-Open Menu → Card Size to try Standard Plus or Medium between Standard and Large. Large and Extra Large are unchanged.
-
-Cards now stay separated when you switch sizes. If cards are moving, your new size takes effect when they settle.
+Sign In, Create Account and Not Now are now buttons that are easier to see and tap. You can still play as a guest and choose Not Now after a game.
 
 Happy playing!`;
 
