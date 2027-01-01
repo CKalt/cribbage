@@ -2,6 +2,7 @@
 
 // Shared components for deck cut rendering — used by DeckCut.jsx and DeckCutVariants.jsx
 
+import { PaintingFace } from './CardBack';
 import { useCardBack } from './CardBackContext';
 
 /**
@@ -22,8 +23,7 @@ export function DeckCardFace({ width = 120, height = 168 }) {
         className={baseClasses}
         style={{ width, height, backgroundColor: design.bgHex || '#fef3c7' }}
       >
-        <img
-          src={design.sceneImage}
+        <PaintingFace design={design}
           alt=""
           className="absolute inset-0 w-full h-full object-contain rounded-lg"
           draggable={false}
@@ -96,17 +96,18 @@ export function DeckCardFace({ width = 120, height = 168 }) {
 /**
  * A revealed playing card face (rank + suit on white background)
  */
-export function RevealedCard({ card, className = '' }) {
+export function RevealedCard({ card, comparison = false, className = '' }) {
   if (!card) return null;
   const isRed = card.suit === '♥' || card.suit === '♦';
+  const border = comparison ? (isRed ? 'border-red-300' : 'border-gray-300') : 'border-yellow-400';
   return (
     <div
-      className={`rounded-lg shadow-xl flex items-center justify-center border-2 border-yellow-400 bg-white ${isRed ? 'text-red-600' : 'text-black'} ${className}`}
-      style={{ width: 80, height: 112 }}
+      className={`cut-face hand-card shrink-0 rounded-lg shadow-xl flex items-center justify-center border-2 ${border} bg-white ${isRed ? 'text-red-600' : 'text-black'} ${className}`}
+      data-comparison={comparison || undefined}
     >
       <div className="text-center">
-        <div className="text-3xl font-bold">{card.rank}</div>
-        <div className="text-2xl">{card.suit}</div>
+        <div className={comparison ? "text-2xl font-bold" : "text-3xl font-bold"}>{card.rank}</div>
+        <div className={comparison ? "text-xl" : "text-2xl"}>{card.suit}</div>
       </div>
     </div>
   );

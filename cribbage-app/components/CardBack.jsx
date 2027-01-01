@@ -8,7 +8,29 @@
 // Painting card backs show artist info button with bio
 
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import paintingBounds from '@/lib/paintingBounds.json';
 import { useCardBack } from './CardBackContext';
+
+// Keep the source artwork intact and fit only the painted area into each slot.
+export function PaintingFace({ design, alt, className, draggable = false }) {
+  const bounds = paintingBounds[design.sceneImage];
+  if (!bounds) {
+    return <img src={design.sceneImage} alt={alt} className={className} draggable={draggable} />;
+  }
+
+  const { x, y, width, height, sourceWidth, sourceHeight } = bounds;
+  const right = sourceWidth - x - width;
+  const bottom = sourceHeight - y - height;
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`}
+      className={className} role={alt ? 'img' : undefined} aria-label={alt || undefined}
+      aria-hidden={!alt} overflow="hidden">
+      <image href={design.sceneImage} x={-x} y={-y} width={sourceWidth} height={sourceHeight}
+        style={{ clipPath: `inset(${y}px ${right}px ${bottom}px ${x}px round ${width * 0.06}px) fill-box` }} />
+    </svg>
+  );
+}
 
 /**
  * Full-screen preview overlay for card back designs
@@ -18,14 +40,15 @@ export function CardBackPreview({ design, onClose }) {
   const [showArtistInfo, setShowArtistInfo] = useState(false);
   const hasArtist = design.artistName && design.artistBio;
 
-  return (
+  // Piled cards have their own opacity and stacking contexts.
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-black/95"
-      onClick={onClose}
+      className="fixed inset-0 z-[60] flex flex-col bg-black"
+      onClick={(event) => { event.stopPropagation(); onClose(); }}
     >
       {/* Close button */}
       <button
-        onClick={onClose}
+        aria-label="Close card preview"
         className="absolute top-4 right-4 text-white text-3xl leading-none bg-black/50 rounded-full w-10 h-10 flex items-center justify-center hover:bg-black/70 z-10"
       >
         &times;
@@ -41,8 +64,7 @@ export function CardBackPreview({ design, onClose }) {
         {/* Full-screen image preview for paintings */}
         {design.sceneImage ? (
           <div className="flex-1 min-h-0 w-full flex items-center justify-center">
-            <img
-              src={design.sceneImage}
+            <PaintingFace design={design}
               alt={design.name}
               className="max-w-full max-h-full object-contain rounded-lg"
               draggable={false}
@@ -124,7 +146,8 @@ export function CardBackPreview({ design, onClose }) {
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -142,15 +165,20 @@ export default function CardBack({ size = 'md', className = '' }) {
 
   // Show one-time hint about tap-to-preview for painting cards
   useEffect(() => {
-    if (design.sceneImage && typeof window !== 'undefined') {
-      const seen = localStorage.getItem(CARD_PREVIEW_HINT_KEY);
-      if (!seen) {
-        setShowHint(true);
+    if (!design.sceneImage) return;
+    let timer;
+    const frame = requestAnimationFrame(() => {
+      try {
+        if (localStorage.getItem(CARD_PREVIEW_HINT_KEY)) return;
         localStorage.setItem(CARD_PREVIEW_HINT_KEY, 'true');
-        const timer = setTimeout(() => setShowHint(false), 5000);
-        return () => clearTimeout(timer);
-      }
-    }
+      } catch { return; }
+      setShowHint(true);
+      timer = setTimeout(() => setShowHint(false), 5000);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
   }, [design.sceneImage]);
 
   // Emoji icons (animals) render larger for visibility
@@ -173,8 +201,7 @@ export default function CardBack({ size = 'md', className = '' }) {
   const card = isFullcard ? (
     design.sceneImage ? (
       <div className={`rounded ${s.outer} relative overflow-hidden cursor-pointer ${className}`} style={{ backgroundColor: design.bgHex || '#fef3c7' }} onClick={handleTap}>
-        <img
-          src={design.sceneImage}
+        <PaintingFace design={design}
           alt={design.name}
           className="absolute inset-0 w-full h-full object-contain rounded"
           draggable={false}

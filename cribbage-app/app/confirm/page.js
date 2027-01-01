@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CognitoUser } from 'amazon-cognito-identity-js';
@@ -58,6 +60,7 @@ function ConfirmForm() {
         <div className="bg-green-700/50 border-l-4 border-green-400 p-3 mb-5 text-sm text-green-200">
           A message containing your confirmation code was sent to the email address provided.
         </div>
+        <Link href="/" className="block text-center underline text-green-200 py-3">Back to guest play</Link>
         <form onSubmit={confirmSignUp} className="flex flex-col">
           <input
             type="text"

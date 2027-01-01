@@ -1,5 +1,5 @@
+import { verifiedAccount, denied } from '@/lib/account';
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -7,30 +7,6 @@ import {
   createGameStatsRow,
   GAME_STATS_COLS
 } from '@/lib/game-schema';
-
-/**
- * Decode JWT token to extract user ID (sub) and email
- */
-function getUserInfoFromToken(token) {
-  if (!token) return null;
-
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return null;
-
-    const payload = JSON.parse(
-      Buffer.from(parts[1], 'base64url').toString('utf8')
-    );
-
-    return {
-      userId: payload.sub || null,
-      email: payload.email || null
-    };
-  } catch (error) {
-    console.error('Error decoding token:', error);
-    return null;
-  }
-}
 
 /**
  * Get the file path for a user's dml-ast data file
@@ -78,18 +54,11 @@ function writeUserData(userId, data) {
  * GET /api/game-stats
  * Returns the game statistics for the authenticated user
  */
-export async function GET() {
+export async function GET(request) {
   try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get('token')?.value;
-    const userInfo = getUserInfoFromToken(token);
+    const userInfo = await verifiedAccount(request);
 
-    if (!userInfo?.userId) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
+    if (!userInfo?.userId) return denied();
 
     const { userId } = userInfo;
 
@@ -141,16 +110,9 @@ export async function GET() {
  */
 export async function POST(request) {
   try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get('token')?.value;
-    const userInfo = getUserInfoFromToken(token);
+    const userInfo = await verifiedAccount(request);
 
-    if (!userInfo?.userId) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
+    if (!userInfo?.userId) return denied();
 
     const { userId, email } = userInfo;
 

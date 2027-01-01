@@ -36,13 +36,13 @@ export default function PlayingCard({
 
   // Face-down card — uses the current game's card back design
   if (faceDown) {
-    return <CardBack size="md" />;
+    return <CardBack size={size} className="hand-card" />;
   }
 
   // Revealed card (computer's cards during counting - white bg like player cards)
   if (revealed) {
     return (
-      <div className={`shrink-0 bg-white rounded border border-gray-300 shadow-sm ${sizeClasses[size]} font-bold flex flex-col items-center leading-tight ${
+      <div className={`shrink-0 bg-white rounded border border-gray-300 shadow-sm hand-card ${sizeClasses[size]} font-bold flex flex-col items-center leading-tight ${
         isRed ? 'text-red-600' : 'text-black'
       } ${highlighted ? 'ring-4 ring-yellow-400 shadow-lg shadow-yellow-400/50' : ''}`}>
         <span>{card.rank}</span>
@@ -56,7 +56,7 @@ export default function PlayingCard({
     <div
       onClick={disabled ? undefined : onClick}
       className={`
-        shrink-0 bg-white rounded border border-gray-300 shadow-sm ${sizeClasses[size]} font-bold flex flex-col items-center leading-tight cursor-pointer transition-all
+        shrink-0 bg-white rounded border border-gray-300 shadow-sm hand-card ${sizeClasses[size]} font-bold flex flex-col items-center leading-tight cursor-pointer transition-all
         ${selected ? 'ring-4 ring-cyan-400 shadow-lg shadow-cyan-400/50 -translate-y-2 scale-110' : ''}
         ${highlighted && !selected ? 'ring-2 ring-yellow-400/50' : ''}
         ${disabled ? 'opacity-50 cursor-not-allowed' : 'hover:scale-105'}
@@ -72,13 +72,13 @@ export default function PlayingCard({
 /**
  * Renders a small played card (for play area)
  */
-export function PlayedCard({ card }) {
+export function PlayedCard({ card, ref }) {
   if (!card) return null;
 
   const isRed = card.suit === '♥' || card.suit === '♦';
 
   return (
-    <div className={`shrink-0 bg-white rounded border border-gray-300 shadow-sm px-1 py-0.5 text-xs min-w-[1.5rem] font-bold flex flex-col items-center leading-tight ${
+    <div ref={ref} className={`shrink-0 bg-white rounded border border-gray-300 shadow-sm played-card px-1 py-0.5 text-xs min-w-[1.5rem] font-bold flex flex-col items-center leading-tight ${
       isRed ? 'text-red-600' : 'text-black'
     }`}>
       <span>{card.rank}</span>
@@ -98,7 +98,7 @@ export function LargeCard({ card, placeholder = false }) {
   const isRed = card.suit === '♥' || card.suit === '♦';
 
   return (
-    <div className={`shrink-0 inline-block bg-white rounded px-3 py-2 text-2xl font-bold flex flex-col items-center leading-tight ${
+    <div className={`shrink-0 bg-white rounded px-3 py-2 text-2xl font-bold inline-flex flex-col items-center leading-tight ${
       isRed ? 'text-red-600' : 'text-black'
     }`}>
       <span>{card.rank}</span>
@@ -116,7 +116,7 @@ export function CutCard({ card }) {
   const isRed = card.suit === '♥' || card.suit === '♦';
 
   return (
-    <div className={`shrink-0 inline-block bg-white rounded px-2 py-1 text-xl font-bold flex flex-col items-center leading-tight ${
+    <div className={`shrink-0 bg-white rounded hand-card px-2 py-1 text-xl font-bold inline-flex flex-col items-center leading-tight ${
       isRed ? 'text-red-600' : 'text-black'
     }`}>
       <span>{card.rank}</span>

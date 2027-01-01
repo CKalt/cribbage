@@ -1,12 +1,17 @@
 'use client';
 
-import { AuthProvider } from '@/contexts/AuthContext';
+import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import VersionNotification from '@/components/VersionNotification';
+
+function AccountNotifications() {
+  const { user } = useAuth();
+  return user ? <VersionNotification key={user.getUsername()} /> : null;
+}
 
 export default function Providers({ children }) {
   return (
     <AuthProvider>
-      <VersionNotification />
+      <AccountNotifications />
       {children}
     </AuthProvider>
   );

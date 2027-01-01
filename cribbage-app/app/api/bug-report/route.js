@@ -1,3 +1,4 @@
+import { verifiedAccount, denied } from '@/lib/account';
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
@@ -50,16 +51,11 @@ function getNextRefNum(reportsDir) {
 
 export async function POST(request) {
   try {
-    const body = await request.json();
-    const { description, debugLog, gameLog, gameState, userEmail, type, screenshot } = body;
-
-    // Require a valid email address
-    if (!userEmail || userEmail === 'unknown' || !userEmail.includes('@')) {
-      return NextResponse.json(
-        { success: false, error: 'A valid email address is required to submit a bug report.' },
-        { status: 400 }
-      );
-    }
+    const account = await verifiedAccount(request);
+    if (!account) return denied();
+    const { description, debugLog, gameLog, gameState, type, screenshot } = await request.json();
+    const userEmail = account.email;
+    if (!userEmail) return denied(403);
 
     // Create bug-reports directory if it doesn't exist
     const reportsDir = path.join(process.cwd(), 'bug-reports');
@@ -95,7 +91,8 @@ export async function POST(request) {
       id: reportId,
       refNum,  // Persistent reference number for easy discussion
       timestamp: new Date().toISOString(),
-      userEmail: userEmail || 'unknown',
+      userEmail,
+      ownerId: account.userId,
       type: type || 'MANUAL',
       description: description || 'No description provided',
       gameState: gameState || {},

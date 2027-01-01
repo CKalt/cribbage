@@ -39,7 +39,7 @@ export default function ScoreSelector({ onSelect, disabled = false }) {
       </div>
 
       {/* Score grid */}
-      <div className="grid grid-cols-6 gap-2 mb-4">
+      <div className="grid w-full max-w-[20.5rem] grid-cols-[repeat(auto-fit,minmax(3rem,1fr))] justify-items-center gap-2 mb-4">
         {scores.map((score) => {
           const isImpossible = IMPOSSIBLE_SCORES.includes(score);
 

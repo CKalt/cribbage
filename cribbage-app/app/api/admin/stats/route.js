@@ -1,23 +1,13 @@
+import { requireAdmin } from '@/lib/account';
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
-const ADMIN_EMAIL = 'chris@chrisk.com';
 
 export async function GET(request) {
   try {
-    const { searchParams } = new URL(request.url);
-    const email = searchParams.get('email');
-
-    // Simple admin check
-    if (email !== ADMIN_EMAIL) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 403 }
-      );
-    }
-
-    // Read all user data files
+    const rejection = await requireAdmin(request);
+    if (rejection) return rejection;
     const dataDir = path.join(process.cwd(), 'data');
     const stats = [];
 

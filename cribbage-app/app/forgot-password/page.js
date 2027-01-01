@@ -49,6 +49,7 @@ export default function ForgotPassword() {
     <div className="min-h-screen flex flex-col items-center justify-center bg-green-900">
       <div className="w-96 p-10 bg-green-800 rounded-lg shadow-xl border border-green-700">
         <h1 className="text-2xl font-bold text-center mb-6 text-white">Forgot Password</h1>
+          <Link href="/" className="block text-center underline text-green-200 py-3">Back to guest play</Link>
         {!codeSent ? (
           <form onSubmit={forgotPassword} className="flex flex-col">
             <input

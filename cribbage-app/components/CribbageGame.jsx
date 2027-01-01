@@ -5,12 +5,15 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { GuestLinks, GuestInvitation } from './GuestLinks';
+import { readGuestGame, clearGuestGame, guestStorageAvailable, saveGuestGame } from '@/lib/guestGame';
 import { useAuth } from '@/contexts/AuthContext';
 
 // Import game logic from lib/
 import { createDeck, shuffleDeck } from '@/lib/deck';
 import { calculateHandScore, calculatePeggingScore } from '@/lib/scoring';
 import { computerSelectCrib, computerSelectPlay, DIFFICULTY_PROFILES } from '@/lib/ai';
+import { computerClaim } from '@/lib/ai/difficulty';
 import { aiRandom } from '@/lib/ai/rng';
 import { rankOrder } from '@/lib/constants';
 import {
@@ -23,7 +26,8 @@ import {
 
 // Import UI components
 import CribbageBoard from './CribbageBoard';
-import PlayingCard, { PlayedCard, LargeCard, CutCard } from './PlayingCard';
+import PlayingCard, { PlayedCard, CutCard } from './PlayingCard';
+import CardSizeDialog, { useCardSize, PenaltySetting } from './CardSize';
 import GameMessage from './GameMessage';
 import GameStatus from './GameStatus';
 import ScoreBreakdown from './ScoreBreakdown';
@@ -31,26 +35,38 @@ import DebugPanel from './DebugPanel';
 import ScoreSelector from './ScoreSelector';
 import CorrectScoreCelebration from './CorrectScoreCelebration';
 import CelebrationToast from './CelebrationToast';
-import DeckCut from './DeckCut';
+import DeckCut, { RevealedCard } from './DeckCut';
 import ActionButtons from './ActionButtons';
 import FlyingCard from './FlyingCard';
 import BugReportViewer from './BugReportViewer';
 import AdminPanel from './AdminPanel';
 import Leaderboard from './Leaderboard';
 import { CardBackContext } from './CardBackContext';
-import CardBack, { CardBackPreview } from './CardBack';
+import CardBack, { CardBackPreview, PaintingFace } from './CardBack';
 import { pickCardBack, getCardBackById } from '@/lib/cardBacks';
 import { APP_VERSION } from '@/lib/version';
 import { celebrateHand, celebratePegging, celebrateGameEnd, celebrateCut } from '@/lib/celebrations';
 import { getRequiredAction, actionRequiresButton } from '@/lib/gameActions';
 import { useRequiredAction, useActionDebug } from '@/hooks/useRequiredAction';
 
+function cribOffset(index) {
+  return { top: index * 4, left: index * 2 };
+}
+
 /**
  * Main game component with all state management and game logic
  */
 export default function CribbageGame({ onLogout }) {
   // Get authenticated user for bug reports
-  const { user } = useAuth();
+  const { user, accountFetch, status } = useAuth();
+  const guest = !user;
+  const prefix = guest ? 'crib:guest:' : '';
+  const [memoryOnly, setMemoryOnly] = useState(() => guest && !guestStorageAvailable());
+  const [resultFailed, setResultFailed] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [guestAction, setGuestAction] = useState(null);
+  const [replaceGuest, setReplaceGuest] = useState(false);
+  const finished = useRef(false);
 
   // Menu state
   const [showMenu, setShowMenu] = useState(false);
@@ -66,11 +82,9 @@ export default function CribbageGame({ onLogout }) {
   const disabledCardBacksRef = useRef([]);
   const [cardBack, setCardBack] = useState(() => pickCardBack(Date.now()));
   const [showCardBackPreview, setShowCardBackPreview] = useState(false);
-  const [deckCutStyle, setDeckCutStyle] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('cribbage-deckcut-style') || 'classic';
-    }
-    return 'classic';
+  const [deckCutStyle] = useState(() => {
+    try { return localStorage.getItem(prefix + 'cribbage-deckcut-style') || 'classic'; }
+    catch { return 'classic'; }
   });
 
   // Fetch disabled card back IDs on mount
@@ -122,6 +136,7 @@ export default function CribbageGame({ onLogout }) {
   const [lastGoPlayer, setLastGoPlayer] = useState(null);
   const [peggingHistory, setPeggingHistory] = useState([]); // Track all pegging plays for review
   const [showPeggingSummary, setShowPeggingSummary] = useState(false);
+  const [computerCaught, setComputerCaught] = useState(false);
   const [countingHistory, setCountingHistory] = useState([]); // Track hand/crib counts for review
   const [showCountingHistory, setShowCountingHistory] = useState(false); // Toggle counting history panel
   const [computerCountingHand, setComputerCountingHand] = useState(null); // Track what computer is currently counting
@@ -168,8 +183,6 @@ export default function CribbageGame({ onLogout }) {
   const computerHandRef = useRef(null);
   const cribPileRef = useRef(null);
   const cribDisplayRef = useRef(null);
-  const cribPileLastRect = useRef(null);
-  const handCardRectsRef = useRef([]); // Captured hand card positions for crib reveal animation
   const playerHandContainerRef = useRef(null);
   const deckPileRef = useRef(null);
   const needsRecoveryDealRef = useRef(false); // Set ONLY during restore when hands >= 3
@@ -191,6 +204,9 @@ export default function CribbageGame({ onLogout }) {
   const [computerDiscardCards, setComputerDiscardCards] = useState([]);
   const [computerDiscardDone, setComputerDiscardDone] = useState(false);
   const [cribCardsInPile, setCribCardsInPile] = useState(0);
+  // Both discards share one flight overlay. Never replace a flight's completion callback.
+  const discardOwner = useRef(null);
+  const queuedDiscard = useRef(null);
   const [computerDiscardMoment, setComputerDiscardMoment] = useState(null);
 
   // Debug state
@@ -203,69 +219,45 @@ export default function CribbageGame({ onLogout }) {
   const [userStats, setUserStats] = useState({ wins: 0, losses: 0, forfeits: 0 });
   const [userExpertStats, setUserExpertStats] = useState({ wins: 0, losses: 0, forfeits: 0 });
   const [isLoadingGame, setIsLoadingGame] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
+  const pendingSave = useRef(Promise.resolve());
   const lastSavedStateRef = useRef(null);
   const saveTimeoutRef = useRef(null);
 
   // Forfeit state
   const [showForfeitConfirm, setShowForfeitConfirm] = useState(false);
 
-  // Get muggins penalty preference from localStorage
-  const getMugginsPreference = () => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('mugginsPreference'); // 'no-penalty' or '2-points' or null
-    }
-    return null;
+  const [mugginsPenalty, setMugginsPenalty] = useState(() => {
+    try {
+      const saved = localStorage.getItem(prefix + 'mugginsPreference');
+      return ['no-penalty', '2-points'].includes(saved) ? saved : '';
+    } catch { return ''; }
+  });
+  const [penaltySessionOnly, setPenaltySessionOnly] = useState(false);
+
+  const saveMugginsPreference = (choice) => {
+    setMugginsPenalty(choice);
+    try {
+      if (choice) localStorage.setItem(prefix + 'mugginsPreference', choice);
+      else localStorage.removeItem(prefix + 'mugginsPreference');
+      setPenaltySessionOnly(false);
+    } catch { setPenaltySessionOnly(true); }
   };
 
-  // Save muggins penalty preference to localStorage
-  const saveMugginsPreference = (preference) => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('mugginsPreference', preference);
-    }
-  };
-
-  // AI difficulty preference (persists across sessions)
-  const getAiDifficulty = () => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('aiDifficulty') || 'normal';
-    }
-    return 'normal';
-  };
-  const saveAiDifficulty = (d) => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('aiDifficulty', d);
-    }
-  };
-  const [aiDifficulty, setAiDifficulty] = useState('normal');
-
-  // Celebration settings (persists across sessions)
-  const getCelebrationLevel = () => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('celebrationLevel') || 'classic';
-    }
-    return 'classic';
-  };
-  const getMotionLevel = () => {
-    if (typeof window !== 'undefined') {
-      // Check prefers-reduced-motion
-      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 'off';
-      return localStorage.getItem('motionLevel') || 'standard';
-    }
-    return 'standard';
-  };
-  const [celebrationLevel, setCelebrationLevel] = useState('classic');
-  const [motionLevel, setMotionLevel] = useState('standard');
+  function setting(name, fallback) {
+    try { return localStorage.getItem(prefix + name) || fallback; }
+    catch { return fallback; }
+  }
+  function remember(name, value) {
+    try { localStorage.setItem(prefix + name, value); } catch { /* Memory only. */ }
+  }
+  const saveAiDifficulty = d => remember('aiDifficulty', d);
+  const [aiDifficulty, setAiDifficulty] = useState(() => setting('aiDifficulty', 'normal'));
+  const [celebrationLevel, setCelebrationLevel] = useState(() => setting('celebrationLevel', 'classic'));
+  const [motionLevel] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ? 'off' : setting('motionLevel', 'standard'));
   const [celebrationToast, setCelebrationToast] = useState(null); // { phrase, animation }
   const [prevHandScore, setPrevHandScore] = useState(null); // for streak detection
   const [maxDeficit, setMaxDeficit] = useState(0); // for comeback detection
-
-  // Initialize difficulty and celebration settings from localStorage on mount
-  useEffect(() => {
-    setAiDifficulty(getAiDifficulty());
-    setCelebrationLevel(getCelebrationLevel());
-    setMotionLevel(getMotionLevel());
-  }, []);
 
   // Create current state snapshot for saving
   const createCurrentSnapshot = useCallback(() => {
@@ -277,7 +269,7 @@ export default function CribbageGame({ onLogout }) {
       playerPlayHand, computerPlayHand,
       playerPlayedCards, computerPlayedCards,
       allPlayedCards, currentCount, lastPlayedBy, lastGoPlayer,
-      peggingHistory, countingHistory, computerCountingHand,
+      peggingHistory, countingHistory, computerCountingHand, computerCaught,
       countingTurn, handsCountedThisRound, counterIsComputer,
       computerClaimedScore, actualScore, pendingCountContinue,
       playerCutCard, computerCutCard, cutResultReady,
@@ -293,7 +285,7 @@ export default function CribbageGame({ onLogout }) {
     playerPlayHand, computerPlayHand,
     playerPlayedCards, computerPlayedCards,
     allPlayedCards, currentCount, lastPlayedBy, lastGoPlayer,
-    peggingHistory, countingHistory, computerCountingHand,
+    peggingHistory, countingHistory, computerCountingHand, computerCaught,
     countingTurn, handsCountedThisRound, counterIsComputer,
     computerClaimedScore, actualScore, pendingCountContinue,
     computerKeptHand, computerDiscardCards, computerDiscardDone, cribCardsInPile,
@@ -302,35 +294,42 @@ export default function CribbageGame({ onLogout }) {
     gameLog, debugLog,
   ]);
 
-  // Save game state to server
+  // Animation changes affect guest snapshots only. Keep the account debounce stable.
+  const guestAnimating = guest && !!(flyingCard || pendingCutCard || discardingCards.length);
+  // Save only settled guest states. Never resume a pending animation timer.
   const saveGameState = useCallback(async (snapshot) => {
-    if (isSaving) return;
-
-    try {
-      setIsSaving(true);
-      const response = await fetch('/api/game-state', {
+    if (finished.current || (!guest && status !== 'member')) return;
+    if (guest) {
+      if (snapshot.gameState === 'dealing' || guestAnimating ||
+          (snapshot.gameState === 'cutting' && snapshot.playerCutCard && !snapshot.cutResultReady)) return;
+      if (!saveGuestGame(snapshot)) setMemoryOnly(true);
+      return;
+    }
+    // Serialize saves so an older in-flight snapshot cannot revive a finished game.
+    pendingSave.current = pendingSave.current.then(async () => {
+      if (finished.current) return;
+      const response = await accountFetch('/api/game-state', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          gameState: snapshot,
-          version: APP_VERSION,
-        }),
+        body: JSON.stringify({ gameState: snapshot, version: APP_VERSION }),
       });
-
-      if (response.ok) {
-        lastSavedStateRef.current = snapshot;
-      }
-    } catch (error) {
-      console.error('Failed to save game state:', error);
-    } finally {
-      setIsSaving(false);
-    }
-  }, [isSaving]);
+      if (response.ok) lastSavedStateRef.current = snapshot;
+    }).catch(error => console.error('Failed to save game state:', error));
+    await pendingSave.current;
+  }, [guest, accountFetch, guestAnimating, status]);
 
   // Delete saved game state
   const deleteSavedGame = useCallback(async () => {
+    clearTimeout(saveTimeoutRef.current);
+    if (guest) {
+      clearGuestGame();
+      setSavedGameExists(false);
+      setSavedGameData(null);
+      lastSavedStateRef.current = null;
+      return;
+    }
     try {
-      await fetch('/api/game-state', {
+      await accountFetch('/api/game-state', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'delete' }),
@@ -341,12 +340,16 @@ export default function CribbageGame({ onLogout }) {
     } catch (error) {
       console.error('Failed to delete saved game:', error);
     }
-  }, []);
+  }, [guest, accountFetch]);
 
   // Record game result (win/loss/forfeit)
   const recordGameResult = useCallback(async (result) => {
+    if (finished.current) return false;
+    finished.current = true;
+    if (guest) return true;
     try {
-      const response = await fetch('/api/game-stats', {
+      await pendingSave.current;
+      const response = await accountFetch('/api/game-stats', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ result, difficulty: aiDifficulty }),
@@ -361,16 +364,29 @@ export default function CribbageGame({ onLogout }) {
           setUserExpertStats(data.expertStats);
         }
       }
+      return true;
     } catch (error) {
-      console.error('Failed to record game result:', error);
+      setResultFailed(true);
+      return false;
     }
-  }, [aiDifficulty]);
+  }, [aiDifficulty, guest, accountFetch]);
 
   // Load saved game state on mount
   useEffect(() => {
     const loadSavedGame = async () => {
       try {
-        const response = await fetch('/api/game-state');
+        if (guest) {
+          const game = readGuestGame();
+          if (game) {
+            setSavedGameExists(true);
+            setSavedGameData(game);
+          }
+          return;
+        }
+        if (lastSavedStateRef.current) return;
+        const response = await accountFetch('/api/game-state');
+        if (!response.ok) throw new Error('Could not load your saved game');
+        setLoadFailed(false);
         if (response.ok) {
           const data = await response.json();
           if (data.gameState) {
@@ -385,6 +401,7 @@ export default function CribbageGame({ onLogout }) {
           }
         }
       } catch (error) {
+        setLoadFailed(true);
         console.error('Failed to load saved game:', error);
       } finally {
         setIsLoadingGame(false);
@@ -392,7 +409,7 @@ export default function CribbageGame({ onLogout }) {
     };
 
     loadSavedGame();
-  }, []);
+  }, [guest, accountFetch]);
 
   // Fetch unread bug report count on mount
   useEffect(() => {
@@ -401,7 +418,7 @@ export default function CribbageGame({ onLogout }) {
       if (!email) return;
 
       try {
-        const response = await fetch(`/api/bug-reports?email=${encodeURIComponent(email)}`);
+        const response = await accountFetch('/api/bug-reports');
         if (response.ok) {
           const data = await response.json();
           if (data.success) {
@@ -414,7 +431,7 @@ export default function CribbageGame({ onLogout }) {
     };
 
     fetchUnreadCount();
-  }, [user]);
+  }, [user, accountFetch]);
 
   // Show notification when there are unread bug report replies
   useEffect(() => {
@@ -429,7 +446,12 @@ export default function CribbageGame({ onLogout }) {
   // Auto-save game state with debounce
   useEffect(() => {
     // Don't save during initial load or if not in a saveable state
-    if (isLoadingGame || !shouldSaveGame(gameState)) {
+    if ((!guest && status !== 'member') || isLoadingGame || !shouldSaveGame(gameState)) {
+      return;
+    }
+
+    if (guest) {
+      saveGameState(createCurrentSnapshot());
       return;
     }
 
@@ -456,7 +478,7 @@ export default function CribbageGame({ onLogout }) {
   }, [
     gameState, playerScore, computerScore, playerHand, computerHand,
     crib, cutCard, allPlayedCards, handsCountedThisRound, dealer,
-    isLoadingGame, createCurrentSnapshot, saveGameState, actualScore,
+    guest, status, isLoadingGame, createCurrentSnapshot, saveGameState, actualScore,
   ]);
 
   // Force immediate save when page becomes hidden (user switches tabs/apps).
@@ -525,6 +547,8 @@ export default function CribbageGame({ onLogout }) {
   // Resume a saved game
   const resumeGame = useCallback(() => {
     if (!savedGameData) return;
+    finished.current = false;
+    if (guest && savedGameData.aiDifficulty) setAiDifficulty(savedGameData.aiDifficulty);
 
     const restored = deserializeGameState(savedGameData);
     if (!restored) return;
@@ -575,6 +599,11 @@ export default function CribbageGame({ onLogout }) {
       setCardBack(restoredBack);
     }
     if (restored.selectedCards) setSelectedCards(restored.selectedCards);
+    if (guest && restored.gameState === 'cribSelect') {
+      const kept = computerSelectCrib(restored.computerHand, restored.dealer === 'computer', restored.aiDifficulty);
+      setComputerKeptHand(kept);
+      setComputerDiscardCards(restored.computerHand.filter(c => !kept.some(k => k.rank === c.rank && k.suit === c.suit)));
+    }
     if (restored.playerPlayHand) setPlayerPlayHand(restored.playerPlayHand);
     if (restored.computerPlayHand) setComputerPlayHand(restored.computerPlayHand);
     if (restored.playerPlayedCards) setPlayerPlayedCards(restored.playerPlayedCards);
@@ -584,6 +613,7 @@ export default function CribbageGame({ onLogout }) {
     if (restored.lastPlayedBy !== undefined) setLastPlayedBy(restored.lastPlayedBy);
     if (restored.lastGoPlayer !== undefined) setLastGoPlayer(restored.lastGoPlayer);
     if (restored.peggingHistory) setPeggingHistory(restored.peggingHistory);
+    setComputerCaught(restored.computerCaught === true);
     if (restored.countingHistory) setCountingHistory(restored.countingHistory);
     if (restored.computerCountingHand !== undefined) setComputerCountingHand(restored.computerCountingHand);
     if (restored.countingTurn !== undefined) setCountingTurn(restored.countingTurn);
@@ -639,9 +669,12 @@ export default function CribbageGame({ onLogout }) {
         correctCounterIsComputer = (dlr === 'computer');
         correctCountingTurn = 'crib';
         setCribRevealPhase('done');
-        // Clear stale actualScore from previous count so ScoreSelector renders
-        setActualScore(null);
-        setComputerClaimedScore(null);
+        // Keep a pending crib claim (including zero), never replay the dealer's hand.
+        if (dlr !== 'computer' || restored.computerCountingHand?.handType !== 'crib' ||
+            restored.computerClaimedScore == null || !restored.actualScore) {
+          setActualScore(null);
+          setComputerClaimedScore(null);
+        }
         setPendingScore(null);
       }
 
@@ -685,8 +718,8 @@ export default function CribbageGame({ onLogout }) {
             setMessage(hands === 0 ? 'Count your hand (non-dealer)' : 'Count your hand (dealer)');
           }
         }
+        console.log(`[Resume] Set counting message for hands=${hands}, turn=${turn}, isComputer=${isComputerCounting}`);
       }
-      console.log(`[Resume] Set counting message for hands=${hands}, turn=${turn}, isComputer=${isComputerCounting}`);
 
       // Clear stale score state from a previous count sub-phase.
       // For the player's turn: any actualScore/computerClaimedScore is stale.
@@ -699,11 +732,11 @@ export default function CribbageGame({ onLogout }) {
           setActualScore(null);
           setShowBreakdown(false);
         }
-        if (restored.computerClaimedScore) {
+        if (restored.computerClaimedScore != null) {
           console.log(`[Resume] Clearing stale computerClaimedScore`);
           setComputerClaimedScore(null);
         }
-      } else if (hands < 3 && correctCounterIsComputer === true && restored.actualScore && !restored.computerClaimedScore) {
+      } else if (hands < 3 && correctCounterIsComputer === true && restored.actualScore && restored.computerClaimedScore == null) {
         // Computer's turn but has stale actualScore from player's previous count (bug #79)
         console.log(`[Resume] Clearing stale actualScore blocking computer counting`);
         setActualScore(null);
@@ -725,17 +758,14 @@ export default function CribbageGame({ onLogout }) {
 
     // Store as last saved state
     lastSavedStateRef.current = savedGameData;
-  }, [savedGameData]);
+  }, [savedGameData, guest]);
 
   // Forfeit the current game
   const handleForfeit = useCallback(async () => {
     setShowForfeitConfirm(false);
 
     // Record forfeit in stats
-    await recordGameResult('forfeit');
-
-    // Delete saved game
-    await deleteSavedGame();
+    if (await recordGameResult('forfeit')) await deleteSavedGame();
 
     // Update game state
     setGameState('gameOver');
@@ -745,10 +775,7 @@ export default function CribbageGame({ onLogout }) {
   // Handle natural game completion (win/loss by reaching 121)
   const handleGameOver = useCallback(async (playerWon, customMessage = null) => {
     // Record result
-    await recordGameResult(playerWon ? 'win' : 'loss');
-
-    // Delete saved game
-    await deleteSavedGame();
+    if (await recordGameResult(playerWon ? 'win' : 'loss')) await deleteSavedGame();
 
     // Fire game-end celebration
     const gameResult = celebrateGameEnd(
@@ -887,13 +914,6 @@ export default function CribbageGame({ onLogout }) {
     setMessage(isComputerFirst ? 'Computer counts first (non-dealer)' : 'Count your hand (non-dealer first)');
   };
 
-  // Track crib pile position while it's visible
-  useEffect(() => {
-    if (cribPileRef.current) {
-      cribPileLastRect.current = cribPileRef.current.getBoundingClientRect();
-    }
-  });
-
   // Crib reveal animation - flies cards one at a time from pile to display
   const startCribReveal = () => {
     setCribRevealPhase('revealing');
@@ -921,26 +941,15 @@ export default function CribbageGame({ onLogout }) {
       return;
     }
 
-    // Capture positions FRESH from live DOM right before each card flies.
-    // This prevents stale positions as the grid cell changes with each added card.
-    const handContainer = dealer === 'computer' ? computerHandRef.current : playerHandContainerRef.current;
-    const pileRect = cribPileRef.current ? cribPileRef.current.getBoundingClientRect() : cribPileLastRect.current;
-    const targetCardRect = handContainer ? handContainer.children[index]?.getBoundingClientRect() : null;
+    const pileRect = cribPileRef.current?.lastElementChild?.getBoundingClientRect();
+    const target = cribDisplayRef.current?.children[index]?.querySelector('.hand-card');
 
-    if (pileRect && targetCardRect) {
+    if (pileRect && target) {
       setFlyingCard({
         card: crib[index],
         className: 'flying-card-crib',
-        startRect: {
-          top: pileRect.top,
-          left: pileRect.left,
-          width: targetCardRect.width,
-          height: targetCardRect.height,
-        },
-        endRect: {
-          top: targetCardRect.top,
-          left: targetCardRect.left,
-        },
+        startRect: pileRect,
+        target,
         onComplete: () => {
           setFlyingCard(null);
           setCribRevealedCards(prev => [...prev, crib[index]]);
@@ -978,6 +987,11 @@ export default function CribbageGame({ onLogout }) {
 
   // Start new game
   const startNewGame = () => {
+    finished.current = false;
+    if (guest) clearGuestGame();
+    setResultFailed(false);
+    setCutResultReady(false);
+    setComputerCaught(false);
     setCardBack(pickCardBack(Date.now(), disabledCardBacksRef.current));
     const newDeck = shuffleDeck(createDeck());
     setDeck(newDeck);
@@ -1131,6 +1145,8 @@ export default function CribbageGame({ onLogout }) {
 
     // Randomly choose when computer will discard (simulates human deliberation)
     const moment = [1, 2, 3, 4, 5][Math.floor(Math.random() * 5)];
+    discardOwner.current = null;
+    queuedDiscard.current = null;
     setComputerDiscardMoment(moment);
 
     // Clear any stale animation state from previous hand
@@ -1205,12 +1221,11 @@ export default function CribbageGame({ onLogout }) {
     const slot = isForPlayer ? playerDealtSoFar : computerDealtSoFar;
     const card = targetCards[slot];
 
-    const sourceRect = deckPileRef.current?.getBoundingClientRect();
+    const sourceRect = deckPileRef.current?.lastElementChild?.getBoundingClientRect();
     const handContainer = isForPlayer ? playerHandContainerRef.current : computerHandRef.current;
-    const targetEl = handContainer?.children[slot];
-    const targetRect = targetEl?.getBoundingClientRect();
+    const target = handContainer?.children[slot]?.querySelector('.hand-card');
 
-    if (!sourceRect || !targetRect) {
+    if (!sourceRect || !target) {
       // Fallback: skip animation, finish deal instantly
       finishDeal(playerCards, computerCards);
       return;
@@ -1218,16 +1233,8 @@ export default function CribbageGame({ onLogout }) {
 
     setFlyingCard({
       card,
-      startRect: {
-        top: sourceRect.top,
-        left: sourceRect.left,
-        width: targetRect.width,
-        height: targetRect.height,
-      },
-      endRect: {
-        top: targetRect.top,
-        left: targetRect.left,
-      },
+      startRect: sourceRect,
+      target,
       faceDown: true,
       className: 'flying-card-deal',
       onComplete: () => {
@@ -1286,7 +1293,7 @@ export default function CribbageGame({ onLogout }) {
 
   // Handle card selection for crib
   const toggleCardSelection = (card) => {
-    if (gameState !== 'cribSelect') return;
+    if (gameState !== 'cribSelect' || queuedDiscard.current || discardOwner.current === 'player') return;
 
     const isSelected = selectedCards.some(c => c.rank === card.rank && c.suit === card.suit);
 
@@ -1316,11 +1323,11 @@ export default function CribbageGame({ onLogout }) {
       return;
     }
 
-    const firstCard = computerHandRef.current?.querySelector(':scope > *');
+    // Ignore a delayed timer once the discard sequence has been claimed.
+    if (!onDone && discardOwner.current) return;
+    const firstCard = computerHandRef.current?.querySelector('.hand-card');
     const startRect = firstCard?.getBoundingClientRect();
-    const endRect = cribPileRef.current?.getBoundingClientRect();
-
-    if (!startRect || !endRect) {
+    if (!startRect || !cribPileRef.current) {
       // Fallback: complete without animation
       setComputerDiscardDone(true);
       setCribCardsInPile(prev => prev + 2);
@@ -1328,28 +1335,34 @@ export default function CribbageGame({ onLogout }) {
       return;
     }
 
+    if (!onDone) discardOwner.current = 'computer';
+
     // Animate first face-down card
     setFlyingCard({
       card: computerDiscardCards[0],
       startRect,
-      endRect,
       faceDown: true,
       onComplete: () => {
         setCribCardsInPile(prev => prev + 1);
         // Get fresh position for second card
-        const secondCard = computerHandRef.current?.querySelector(':scope > *');
+        const secondCard = computerHandRef.current?.children[1]?.querySelector('.hand-card');
         const startRect2 = secondCard?.getBoundingClientRect() || startRect;
         // Animate second face-down card
         setFlyingCard({
           card: computerDiscardCards[1],
           startRect: startRect2,
-          endRect,
           faceDown: true,
           onComplete: () => {
             setFlyingCard(null);
             setCribCardsInPile(prev => prev + 1);
             setComputerDiscardDone(true);
             if (onDone) onDone();
+            else {
+              discardOwner.current = 'done';
+              const queued = queuedDiscard.current;
+              queuedDiscard.current = null;
+              queued?.();
+            }
           }
         });
       }
@@ -1421,15 +1434,19 @@ export default function CribbageGame({ onLogout }) {
       return;
     }
 
+    if (discardOwner.current === 'player') return;
+    if (discardOwner.current === 'computer') {
+      queuedDiscard.current = discardToCrib;
+      return;
+    }
     // Hide selected cards from hand during animation
     setDiscardingCards([...selectedCards]);
 
-    // Find the selected card elements by looking for cards with the cyan selection ring
-    const cardElements = document.querySelectorAll('[class*="ring-cyan"]');
-    // Target: crib pile (shown next to dealer's hand)
-    const endRect = cribPileRef.current?.getBoundingClientRect() ||
-      (dealer === 'computer' ? computerHandRef : null)?.current?.getBoundingClientRect() ||
-      { top: dealer === 'computer' ? 100 : 500, left: window.innerWidth / 2 - 20 };
+    // Match the order of selection even when the right-hand card was tapped first.
+    const cardElements = selectedCards.map(selected => {
+      const index = playerHand.findIndex(c => c.rank === selected.rank && c.suit === selected.suit);
+      return playerHandContainerRef.current?.children[index]?.querySelector('.hand-card');
+    });
 
     // After all animations complete, finalize
     const finalize = () => {
@@ -1438,28 +1455,29 @@ export default function CribbageGame({ onLogout }) {
       applyCribDiscard();
     };
 
-    // After player animation completes: handle moment 5 or finalize
+    // A fast discard can overtake the delayed CPU flights. Finish them in
+    // sequence unless the CPU already finished while the player was queued.
+    const cpuPending = !computerDiscardDone && discardOwner.current !== 'done';
+    discardOwner.current = 'player';
     const afterPlayerDiscard = () => {
       setFlyingCard(null);
-      if (computerDiscardMoment === 5 && !computerDiscardDone) {
-        const delay = 500 + Math.random() * 500;
+      if (cpuPending) {
+        const delay = computerDiscardMoment === 5 ? 500 + Math.random() * 500 : 0;
         setTimeout(() => animateComputerDiscard(finalize), delay);
       } else {
         finalize();
       }
     };
 
-    if (cardElements.length >= 2) {
-      // Capture both start positions before any animation
+    if (cardElements.every(Boolean) && cribPileRef.current) {
+      // Remeasure the second card after the first flight.
       const startRect1 = cardElements[0].getBoundingClientRect();
-      const startRect2 = cardElements[1].getBoundingClientRect();
 
       // Moment 4: Interleave - player card 1, computer cards, player card 2
-      if (computerDiscardMoment === 4 && !computerDiscardDone) {
+      if (computerDiscardMoment === 4 && cpuPending) {
         setFlyingCard({
           card: selectedCards[0],
           startRect: startRect1,
-          endRect,
           onComplete: () => {
             setCribCardsInPile(prev => prev + 1);
             // Computer's two cards fly next
@@ -1467,8 +1485,7 @@ export default function CribbageGame({ onLogout }) {
               // Then player's second card
               setFlyingCard({
                 card: selectedCards[1],
-                startRect: startRect2,
-                endRect,
+                startRect: cardElements[1].getBoundingClientRect(),
                 onComplete: () => {
                   setCribCardsInPile(prev => prev + 1);
                   finalize();
@@ -1482,13 +1499,11 @@ export default function CribbageGame({ onLogout }) {
         setFlyingCard({
           card: selectedCards[0],
           startRect: startRect1,
-          endRect,
           onComplete: () => {
             setCribCardsInPile(prev => prev + 1);
             setFlyingCard({
               card: selectedCards[1],
-              startRect: startRect2,
-              endRect,
+              startRect: cardElements[1].getBoundingClientRect(),
               onComplete: () => {
                 setCribCardsInPile(prev => prev + 1);
                 afterPlayerDiscard();
@@ -1843,24 +1858,15 @@ export default function CribbageGame({ onLogout }) {
         const card = computerSelectPlay(computerPlayHand, allPlayedCards, currentCount, aiDifficulty);
 
         if (card) {
-          // Animate computer card from a single card in the hand to play area center
-          const firstCard = computerHandRef.current?.querySelector(':scope > *');
+          // Animate computer card from a single card in the hand to its played slot
+          const firstCard = computerHandRef.current?.querySelector('.hand-card');
           const startRect = firstCard?.getBoundingClientRect();
-          const areaRect = computerPlayAreaRef.current?.getBoundingClientRect();
-          const endRect = areaRect ? {
-            top: areaRect.top,
-            left: areaRect.left + areaRect.width / 2 - (startRect?.width || 0) / 2,
-            width: areaRect.width,
-            height: areaRect.height
-          } : null;
-
-          if (startRect && endRect) {
+          if (startRect && computerPlayAreaRef.current) {
             // Remove card from hand immediately so no ghost card lingers
             setComputerPlayHand(prev => prev.filter(c => !(c.rank === card.rank && c.suit === card.suit)));
             setFlyingCard({
               card,
               startRect,
-              endRect,
               isComputer: true,
               onComplete: () => {
                 setFlyingCard(null);
@@ -2023,17 +2029,8 @@ export default function CribbageGame({ onLogout }) {
       return;
     }
 
-    // Get positions for animation - target center of play area
     const startRect = cardEvent?.currentTarget?.getBoundingClientRect();
-    const areaRect = playerPlayAreaRef.current?.getBoundingClientRect();
-    const endRect = areaRect ? {
-      top: areaRect.top,
-      left: areaRect.left + areaRect.width / 2 - (startRect?.width || 0) / 2,
-      width: areaRect.width,
-      height: areaRect.height
-    } : null;
-
-    if (startRect && endRect) {
+    if (startRect && playerPlayAreaRef.current) {
       // Remove card from hand immediately so it vanishes before the
       // flying animation starts — no ghost card possible.
       setPlayerPlayHand(prev => prev.filter(c => !(c.rank === card.rank && c.suit === card.suit)));
@@ -2041,7 +2038,6 @@ export default function CribbageGame({ onLogout }) {
       setFlyingCard({
         card,
         startRect,
-        endRect,
         isComputer: false,
         onComplete: () => {
           setFlyingCard(null);
@@ -2059,19 +2055,11 @@ export default function CribbageGame({ onLogout }) {
     if (!peggingSelectedCard) return;
     const selectedEl = document.querySelector('[class*="ring-cyan-400"]');
     const startRect = selectedEl?.getBoundingClientRect();
-    const areaRect = playerPlayAreaRef.current?.getBoundingClientRect();
-    if (startRect && areaRect) {
-      const endRect = {
-        top: areaRect.top,
-        left: areaRect.left + areaRect.width / 2 - startRect.width / 2,
-        width: areaRect.width,
-        height: areaRect.height,
-      };
+    if (startRect && playerPlayAreaRef.current) {
       setPlayerPlayHand(prev => prev.filter(c => !(c.rank === peggingSelectedCard.rank && c.suit === peggingSelectedCard.suit)));
       setFlyingCard({
         card: peggingSelectedCard,
         startRect,
-        endRect,
         isComputer: false,
         onComplete: () => {
           setFlyingCard(null);
@@ -2405,16 +2393,9 @@ export default function CribbageGame({ onLogout }) {
     }
     setPrevHandScore(score);
 
-    let claimed = score;
     const profile = DIFFICULTY_PROFILES[aiDifficulty] || DIFFICULTY_PROFILES.normal;
-    if (profile.overcountRate && aiRandom() < profile.overcountRate && score > 0) {
-      // Deliberate overcount bluff (currently disabled for Expert — net handicap vs muggins callers)
-      const bluff = Math.ceil(aiRandom() * profile.overcountRange);
-      claimed = score + bluff;
-      addDebugLog(`Computer bluffing overcount: actual ${score}, claiming ${claimed}`);
-    } else if (aiRandom() < profile.countingErrorRate && score > 0) {
-      const error = aiRandom() < 0.5 ? -profile.countingErrorRange : profile.countingErrorRange;
-      claimed = Math.max(0, score + error);
+    const claimed = computerClaim(score, profile, computerCaught, aiRandom);
+    if (claimed !== score) {
       addDebugLog(`Computer making counting error: actual ${score}, claiming ${claimed}`);
     }
 
@@ -2427,6 +2408,7 @@ export default function CribbageGame({ onLogout }) {
   // When user accepts, computer gets what they claimed (that's the muggins rule -
   // if you don't challenge an over-count, they get away with it)
   const acceptComputerCount = () => {
+    if (playerMadeCountDecision || !actualScore || computerClaimedScore === null) return;
     addDebugLog(`acceptComputerCount() - claimed: ${computerClaimedScore}, actual: ${actualScore?.score}, handsCountedThisRound: ${handsCountedThisRound}, dealer: ${dealer}`);
 
     setPlayerMadeCountDecision(true);
@@ -2524,12 +2506,17 @@ export default function CribbageGame({ onLogout }) {
 
   // Object to computer's count
   const objectToComputerCount = () => {
+    if (playerMadeCountDecision || !actualScore || computerClaimedScore === null) return;
     const { score, breakdown } = actualScore;
     addDebugLog(`Object to computer count: claimed=${computerClaimedScore}, actual=${score}`);
 
     setPlayerMadeCountDecision(true);
 
-    // Add to counting history (for all objection cases)
+    // The original count scores first. Reaching 121 ends the game immediately.
+    const undercount = computerClaimedScore < score;
+    if (undercount && addPoints('computer', computerClaimedScore, 'undercount').gameEnded) return;
+
+    const mugginsPoints = Math.abs(score - computerClaimedScore);
     if (computerCountingHand) {
       setCountingHistory(prev => [...prev, {
         player: 'computer',
@@ -2539,31 +2526,28 @@ export default function CribbageGame({ onLogout }) {
         claimed: computerClaimedScore,
         actual: score,
         breakdown,
-        objected: true
+        objected: true,
+        mugginsPoints
       }]);
     }
 
-    if (computerClaimedScore > score) {
-      // Correct muggins call - computer overcounted
-      const mugginsPoints = computerClaimedScore - score;
-      setMessage(`MUGGINS! Computer overcounted: claimed ${computerClaimedScore} but actual is ${score}. Computer gets 0, you get ${mugginsPoints}!`);
+    if (mugginsPoints > 0) {
+      setComputerCaught(true);
       setShowBreakdown(true);
-
-      const { gameEnded } = addPoints('player', mugginsPoints, 'muggins');
-
+      setMessage(undercount
+        ? `Muggins! The computer claimed ${computerClaimedScore} of ${score}. You get the missing ${mugginsPoints}.`
+        : `MUGGINS! Computer overcounted: claimed ${computerClaimedScore} but actual is ${score}. Computer gets 0, you get ${mugginsPoints}!`);
       logGameEvent('MUGGINS', {
-        caughtPlayer: 'computer',
-        claimed: computerClaimedScore,
-        actual: score,
-        mugginsPoints: mugginsPoints,
-        breakdown: breakdown
+        caughtPlayer: 'computer', claimed: computerClaimedScore, actual: score, mugginsPoints, breakdown
       });
-
-      // If game ended due to win, stop processing
-      if (gameEnded) return;
+      if (addPoints('player', mugginsPoints, 'muggins').gameEnded) return;
 
       const newHandsCountedThisRound = handsCountedThisRound + 1;
       setHandsCountedThisRound(newHandsCountedThisRound);
+      if (undercount) {
+        setPendingCountContinue({ type: 'undercount', newHandsCountedThisRound });
+        return;
+      }
       addDebugLog(`Computer overcount caught. Hands counted now: ${newHandsCountedThisRound}`);
 
       setTimeout(() => {
@@ -2599,12 +2583,12 @@ export default function CribbageGame({ onLogout }) {
           startCribReveal();
         }
       }, 5000);
-    } else if (computerClaimedScore === score) {
+    } else {
       // Wrong muggins call - computer was correct
       const newHandsCountedThisRound = handsCountedThisRound + 1;
       setHandsCountedThisRound(newHandsCountedThisRound);
 
-      const preference = getMugginsPreference();
+      const preference = mugginsPenalty;
       if (!preference) {
         // First time - ask for preference
         setPendingWrongMugginsResult({ score, claimed: computerClaimedScore, newHandsCountedThisRound });
@@ -2613,21 +2597,6 @@ export default function CribbageGame({ onLogout }) {
       }
 
       applyWrongMugginsResult(preference, { score, claimed: computerClaimedScore, newHandsCountedThisRound });
-    } else {
-      // Computer undercounted - player's objection reveals they could have had more
-      setPlayerMadeCountDecision(true);
-      setMessage(`Computer undercounted! They claimed ${computerClaimedScore} but could have had ${score}. They get ${computerClaimedScore} points.`);
-      const { gameEnded } = addPoints('computer', computerClaimedScore, 'undercount');
-      setShowBreakdown(true);
-
-      // If game ended due to win, stop processing
-      if (gameEnded) return;
-
-      const newHandsCountedThisRound = handsCountedThisRound + 1;
-      setHandsCountedThisRound(newHandsCountedThisRound);
-
-      // Let user review the breakdown at their own pace - they click Continue when ready
-      setPendingCountContinue({ type: 'undercount', newHandsCountedThisRound });
     }
   };
 
@@ -2674,7 +2643,7 @@ export default function CribbageGame({ onLogout }) {
         clearTimeout(timer);
       };
     }
-  }, [counterIsComputer, gameState, pendingScore, actualScore, computerClaimedScore, isProcessingCount, handsCountedThisRound, dealer, countingTurn, cribRevealPhase]);
+  }, [counterIsComputer, gameState, pendingScore, actualScore, computerClaimedScore, isProcessingCount, handsCountedThisRound, dealer, countingTurn, cribRevealPhase, computerCaught, aiDifficulty]);
 
   // Recovery: if game was restored with all 3 hands counted, deal next hand.
   // Uses needsRecoveryDealRef (set ONLY in restore code) to avoid firing during
@@ -2708,7 +2677,7 @@ export default function CribbageGame({ onLogout }) {
       setShowBreakdown(false);
     }
     if (gameState === 'counting' && counterIsComputer === true &&
-        actualScore && !computerClaimedScore && !isProcessingCount) {
+        actualScore && computerClaimedScore === null && !isProcessingCount) {
       console.log('[Recovery] Clearing stale actualScore blocking computer counting',
         { actualScore, handsCountedThisRound, counterIsComputer });
       setActualScore(null);
@@ -2803,9 +2772,9 @@ export default function CribbageGame({ onLogout }) {
       userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
     };
 
-    // Auto-submit bug report
-    try {
-      await fetch('/api/bug-report', {
+    // Guests can recover without sending a report.
+    if (user) try {
+      await accountFetch('/api/bug-report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2868,8 +2837,43 @@ export default function CribbageGame({ onLogout }) {
     handsCountedThisRound, counterIsComputer, countingTurn, pendingCountContinue,
     pendingScore, computerClaimedScore, playerMadeCountDecision, showMugginsPreferenceDialog,
     actualScore, isProcessingCount, playerHand, computerHand, crib, cutCard,
-    playerPlayHand, computerPlayHand, gameLog, debugLog, user
+    playerPlayHand, computerPlayHand, gameLog, debugLog, user, accountFetch
   ]);
+
+  const busySizing = !!flyingCard || gameState === 'dealing' ||
+    discardingCards.length > 0 || cribRevealPhase === 'revealing';
+  const preference = useCardSize(busySizing, guest);
+  const reviewKey = guest ? 'crib:guest:review' : 'crib-settings-reviewed:' + (user?.attributes?.sub || user?.username);
+  const [reviewSettings, setReviewSettings] = useState(() => {
+    try { return localStorage.getItem(reviewKey) !== APP_VERSION; }
+    catch { return true; }
+  });
+  const [showSizes, setShowSizes] = useState(!guest && (preference.firstVisit || reviewSettings));
+  function enterGuest(action) {
+    setReplaceGuest(false);
+    if (preference.firstVisit || reviewSettings) {
+      setGuestAction(action);
+      setShowSizes(true);
+    } else if (action === 'resume') resumeGame();
+    else startNewGame();
+  }
+  const landingRef = useRef(null);
+  const menuButton = useRef(null);
+  const actionBar = useRef(null);
+  const showActions = gameState !== 'menu' && requiredAction.requiresButton;
+  useEffect(() => {
+    const bar = actionBar.current;
+    if (!bar) return;
+    const root = document.documentElement;
+    const measure = () => root.style.setProperty('--action-height', bar.offsetHeight + 'px');
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--action-height');
+    };
+  }, [showActions]);
 
   // Check if player can play any card
   const playerCanPlay = playerPlayHand.some(card => currentCount + card.value <= 31);
@@ -2877,21 +2881,27 @@ export default function CribbageGame({ onLogout }) {
   return (
     <CardBackContext.Provider value={cardBack}>
     <>
-    {flyingCard && (
-      <FlyingCard
-        key={`${flyingCard.card.rank}${flyingCard.card.suit}${flyingCard.faceDown ? '-fd' : ''}${flyingCard.className || ''}`}
-        card={flyingCard.card}
-        startRect={flyingCard.startRect}
-        endRect={flyingCard.endRect}
-        onComplete={flyingCard.onComplete}
-        faceDown={flyingCard.faceDown || false}
-        className={flyingCard.className || 'flying-card'}
-      />
-    )}
-    <div className="min-h-screen bg-green-900 p-4">
+    <div data-card-size={preference.size === 'standard' ? undefined : preference.size} className="game-table min-h-screen bg-green-900 p-4">
+      {showSizes && <CardSizeDialog preference={preference} busy={busySizing}
+        review={reviewSettings} penalty={mugginsPenalty} savePenalty={saveMugginsPreference}
+        close={() => {
+          if (reviewSettings) {
+            try { localStorage.setItem(reviewKey, APP_VERSION); } catch { /* Session only. */ }
+            setReviewSettings(false);
+          }
+          setShowSizes(false);
+          if (guestAction) {
+            if (guestAction === 'resume') resumeGame();
+            else startNewGame();
+            setGuestAction(null);
+          }
+          requestAnimationFrame(() => menuButton.current?.focus());
+        }} />}
+      {preference.pending && busySizing && <div role="status" className="fixed top-2 left-2 bg-gray-900 text-white p-2 z-50">Size changes after animation</div>}
       {/* Three-dot menu in top right */}
       <div className="fixed top-4 right-4 z-50">
         <button
+          ref={menuButton} aria-label="Game menu" aria-expanded={showMenu}
           onClick={() => setShowMenu(!showMenu)}
           className="bg-green-700 hover:bg-green-600 text-white w-10 h-10 rounded-lg text-xl font-bold shadow-lg border border-green-600 transition-colors flex items-center justify-center"
         >
@@ -2906,7 +2916,17 @@ export default function CribbageGame({ onLogout }) {
               className="fixed inset-0 z-40"
               onClick={() => setShowMenu(false)}
             />
-            <div className="absolute right-0 mt-2 w-48 bg-gray-800 rounded-lg shadow-xl border border-gray-700 z-50 overflow-hidden">
+            <div className="absolute right-0 mt-2 w-48 max-w-[90vw] bg-gray-800 rounded-lg shadow-xl border border-gray-700 z-50 max-h-[calc(100dvh-5rem)] overflow-y-auto">
+              <button className="w-full px-4 py-3 text-left text-white hover:bg-gray-700 border-b border-gray-700"
+                onClick={() => { setShowMenu(false); setShowSizes(true); }}>
+                Card Size <span className="block text-sm text-emerald-300">{preference.label}</span>
+              </button>
+              <div className="px-4 py-3 text-white border-b border-gray-700">
+                <PenaltySetting value={mugginsPenalty} onChange={saveMugginsPreference}
+                  disabled={showMugginsPreferenceDialog} />
+                {penaltySessionOnly && <p role="status" className="text-xs">Applies in this tab until reload.</p>}
+              </div>
+              {!guest && <>
               <button
                 onClick={() => {
                   setShowMenu(false);
@@ -2952,6 +2972,7 @@ export default function CribbageGame({ onLogout }) {
                 Leaderboard
               </button>
 
+              </>}
               {/* Switch Difficulty Mode */}
               <button
                 onClick={() => {
@@ -2982,7 +3003,7 @@ export default function CribbageGame({ onLogout }) {
                   const idx = levels.indexOf(celebrationLevel);
                   const next = levels[(idx + 1) % levels.length];
                   setCelebrationLevel(next);
-                  if (typeof window !== 'undefined') localStorage.setItem('celebrationLevel', next);
+                  remember('celebrationLevel', next);
                   setMessage(`Celebrations: ${labels[next]}`);
                 }}
                 className="w-full px-4 py-3 text-left text-white hover:bg-gray-700 flex items-center gap-3 border-b border-gray-700"
@@ -3022,7 +3043,7 @@ export default function CribbageGame({ onLogout }) {
                   <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-orange-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
-                  I'm Stuck
+                  I&apos;m Stuck
                 </button>
               )}
 
@@ -3041,6 +3062,7 @@ export default function CribbageGame({ onLogout }) {
                 </button>
               )}
 
+              {guest ? <GuestLinks active={gameState === 'menu' ? savedGameExists : gameState !== 'gameOver'} memoryOnly={memoryOnly} /> :
               <button
                 onClick={() => {
                   setShowMenu(false);
@@ -3052,7 +3074,7 @@ export default function CribbageGame({ onLogout }) {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                 </svg>
                 Logout
-              </button>
+              </button>}
             </div>
           </>
         )}
@@ -3075,6 +3097,7 @@ export default function CribbageGame({ onLogout }) {
             )}
             <CardTitle className="text-3xl text-center">Cribbage</CardTitle>
             <div className="text-center text-green-600 text-xs">{APP_VERSION}</div>
+            {guest && <div className="text-center text-sm text-green-200">Guest</div>}
             {user?.attributes?.email && (
               <div className="text-center text-green-400 text-xs mt-0.5">{user.attributes.email}</div>
             )}
@@ -3089,9 +3112,14 @@ export default function CribbageGame({ onLogout }) {
             )}
           </CardHeader>
           <CardContent>
+            {resultFailed && <p role="alert">We couldn’t confirm your result. Your last saved hand was kept.</p>}
+            {guest && memoryOnly && <p role="status" className="text-center text-amber-200">Playing in memory. Refreshing or leaving loses this game.</p>}
+            {guest && gameState === 'gameOver' && <GuestInvitation />}
             {gameState === 'menu' && (
               <div className="text-center">
-                {isLoadingGame ? (
+                {loadFailed ? (
+                  <p>We couldn’t load your saved game. <button className="underline" onClick={() => window.location.reload()}>Retry</button></p>
+                ) : isLoadingGame ? (
                   <div className="text-gray-400">Loading...</div>
                 ) : (
                   <>
@@ -3125,17 +3153,32 @@ export default function CribbageGame({ onLogout }) {
                     {savedGameExists && (
                       <div className="mb-4">
                         <Button
-                          onClick={resumeGame}
+                          onClick={() => guest ? enterGuest('resume') : resumeGame()}
                           className="text-lg px-8 py-4 bg-green-600 hover:bg-green-700"
                         >
-                          Resume Game
+                          {guest ? 'Resume Guest Game' : 'Resume Game'}
                         </Button>
                         <div className="text-xs text-gray-400 mt-2">
-                          Game in progress saved
+                          {guest ? 'Saved in this tab' : 'Game in progress saved'}
                         </div>
                       </div>
                     )}
 
+                    {guest && (
+                      <div className="mb-4">
+                        {!savedGameExists ? (
+                          <Button onClick={() => enterGuest('new')} className="bg-green-600 hover:bg-green-700 text-lg h-12 px-8">Play as Guest</Button>
+                        ) : replaceGuest ? (
+                          <div className="space-x-3">
+                            <p>Replace this unfinished game?</p>
+                            <button className="underline py-2" onClick={() => setReplaceGuest(false)}>Keep Playing</button>
+                            <button className="underline py-2" onClick={() => enterGuest('new')}>Replace Game</button>
+                          </div>
+                        ) : <button className="underline" onClick={() => setReplaceGuest(true)}>New Guest Game</button>}
+                        <p className="text-sm mt-3 text-green-100">No account needed. Play a full game against the computer.</p>
+                        {!memoryOnly && <p className="text-sm text-green-200">Resume in this tab after a refresh.</p>}
+                      </div>
+                    )}
                     {/* Difficulty selector */}
                     <div className="mb-6" data-testid="difficulty-selector">
                       <div className="text-gray-400 text-sm mb-2">Difficulty:</div>
@@ -3175,7 +3218,10 @@ export default function CribbageGame({ onLogout }) {
                     </div>
 
                     {/* New game button - only shown when no saved game exists */}
-                    {!savedGameExists && (
+                    {guest && <div className="text-green-100">Sign in to keep your record and resume across devices.
+                      <GuestLinks active={savedGameExists} memoryOnly={memoryOnly} />
+                    </div>}
+                    {!guest && !savedGameExists && (
                       <Button
                         onClick={startNewGame}
                         className="text-lg px-8 py-4"
@@ -3222,25 +3268,13 @@ export default function CribbageGame({ onLogout }) {
                   {/* Result cards side by side once both have cut */}
                   {cutResultReady && (
                     <div className="flex flex-col items-center gap-4">
-                      <div className="flex justify-center gap-8">
-                        <div className="text-center">
-                          <div className={`rounded-lg shadow-lg flex items-center justify-center border-2 bg-white ${playerCutCard.suit === '♥' || playerCutCard.suit === '♦' ? 'text-red-600 border-red-300' : 'text-black border-gray-300'}`} style={{ width: 64, height: 90 }}>
-                            <div className="text-center">
-                              <div className="text-2xl font-bold">{playerCutCard.rank}</div>
-                              <div className="text-xl">{playerCutCard.suit}</div>
-                            </div>
+                      <div className="dealer-cuts flex flex-wrap justify-center gap-8">
+                        {[playerCutCard, computerCutCard].map((card, index) => (
+                          <div key={index} className="flex flex-col items-center">
+                            <RevealedCard card={card} comparison />
+                            <div className="text-xs text-gray-400 mt-1">{index ? "Computer's cut" : 'Your cut'}</div>
                           </div>
-                          <div className="text-xs text-gray-400 mt-1">Your cut</div>
-                        </div>
-                        <div className="text-center">
-                          <div className={`rounded-lg shadow-lg flex items-center justify-center border-2 bg-white ${computerCutCard.suit === '♥' || computerCutCard.suit === '♦' ? 'text-red-600 border-red-300' : 'text-black border-gray-300'}`} style={{ width: 64, height: 90 }}>
-                            <div className="text-center">
-                              <div className="text-2xl font-bold">{computerCutCard.rank}</div>
-                              <div className="text-xl">{computerCutCard.suit}</div>
-                            </div>
-                          </div>
-                          <div className="text-xs text-gray-400 mt-1">Computer's cut</div>
-                        </div>
+                        ))}
                       </div>
                       <Button onClick={proceedToDeal} className="bg-green-600 hover:bg-green-700 text-lg px-6 py-3">
                         {dealer === 'player' ? 'Deal the Cards' : 'Let Computer Deal'}
@@ -3260,14 +3294,14 @@ export default function CribbageGame({ onLogout }) {
                   {/* Show hands for reference */}
                   <div className="mb-6">
                     <div className="text-sm text-gray-400 mb-2">Your hand:</div>
-                    <div className="flex justify-center gap-2">
-                      {playerHand.map((card, idx) => (
-                        <div key={idx} className={`bg-white rounded p-2 text-lg font-bold ${
-                          card.suit === '♥' || card.suit === '♦' ? 'text-red-600' : 'text-black'
-                        }`}>
-                          {card.rank}{card.suit}
+                    <div className="hand-region">
+                      <div className="hand-stack grid mx-auto">
+                        <div className="hand-row flex flex-wrap justify-center gap-2">
+                          {playerHand.map(card => (
+                            <PlayingCard key={card.rank + card.suit} card={card} revealed />
+                          ))}
                         </div>
-                      ))}
+                      </div>
                     </div>
                   </div>
 
@@ -3337,7 +3371,7 @@ export default function CribbageGame({ onLogout }) {
 
                 {/* Cut card */}
                 {cutCard && (
-                  <div className="text-center mb-4">
+                  <div className="flex flex-col items-center text-center mb-4">
                     <div className="text-sm mb-1">Cut Card:</div>
                     <CutCard card={cutCard} />
                   </div>
@@ -3380,7 +3414,7 @@ export default function CribbageGame({ onLogout }) {
                           {entry.type === 'go' && (
                             <>
                               <span className="font-bold">{entry.player === 'player' ? 'You' : 'CPU'}:</span>
-                              {' '}"Go" at {entry.count}
+                              {' '}&quot;Go&quot; at {entry.count}
                             </>
                           )}
                           {entry.type === 'points' && (
@@ -3421,6 +3455,9 @@ export default function CribbageGame({ onLogout }) {
                               )}
                             </span>
                           </div>
+                          {entry.mugginsPoints > 0 && (
+                            <div className="text-yellow-300">Muggins! You +{entry.mugginsPoints}</div>
+                          )}
                           <div className="text-gray-300">
                             Cards: {entry.cards.join(', ')} + {entry.cutCard}
                           </div>
@@ -3476,7 +3513,7 @@ export default function CribbageGame({ onLogout }) {
                     <div className="text-sm mb-2">
                       {showCribHere ? "Crib (Computer's):" : gameState === 'dealing' ? "Computer's Hand:" : `Computer's Hand: ${gameState === 'play' ? `${computerPlayHand.length} cards` : ''}`}
                     </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4">
+                    <div className="hand-region flex flex-wrap items-center justify-center gap-2 sm:gap-4">
                       {/* Deck pile when computer is dealer */}
                       {dealer === 'computer' && gameState === 'dealing' && (() => {
                         const remaining = Math.max(0, 12 - dealtPlayerCards.length - dealtComputerCards.length);
@@ -3487,7 +3524,7 @@ export default function CribbageGame({ onLogout }) {
                               <div key={i} className={`absolute ${cardBack.sceneImage ? '' : `${cardBack.bg} border-2 ${cardBack.border}`} rounded overflow-hidden flex items-center justify-center`}
                                 style={{ width: '40px', height: '56px', top: `${-i * 2}px`, left: `${i * 1}px`, ...(cardBack.sceneImage ? { backgroundColor: cardBack.bgHex || '#fef3c7' } : {}) }}
                               >
-                                {cardBack.sceneImage ? <img src={cardBack.sceneImage} alt="" className="absolute inset-0 w-full h-full object-contain rounded" draggable={false} /> : <><div className="absolute inset-0" style={{ background: cardBack.pattern }} />{cardBack.type === 'fullcard' ? (cardBack.sceneSvg ? <div className="absolute inset-0" dangerouslySetInnerHTML={{ __html: cardBack.sceneSvg }} /> : <span className="relative select-none" style={{ fontSize: '40px', lineHeight: 1, transform: 'scaleY(1.4)' }}>{cardBack.centerIcon}</span>) : <span className={`relative ${cardBack.iconColor} select-none ${cardBack.centerIcon.length > 1 ? 'text-lg' : 'text-sm'}`}>{cardBack.centerIcon}</span>}</>}
+                                {cardBack.sceneImage ? <PaintingFace design={cardBack} alt="" className="absolute inset-0 w-full h-full object-contain rounded" draggable={false} /> : <><div className="absolute inset-0" style={{ background: cardBack.pattern }} />{cardBack.type === 'fullcard' ? (cardBack.sceneSvg ? <div className="absolute inset-0" dangerouslySetInnerHTML={{ __html: cardBack.sceneSvg }} /> : <span className="relative select-none" style={{ fontSize: '40px', lineHeight: 1, transform: 'scaleY(1.4)' }}>{cardBack.centerIcon}</span>) : <span className={`relative ${cardBack.iconColor} select-none ${cardBack.centerIcon.length > 1 ? 'text-lg' : 'text-sm'}`}>{cardBack.centerIcon}</span>}</>}
                               </div>
                             ))}
                           </div>
@@ -3495,11 +3532,11 @@ export default function CribbageGame({ onLogout }) {
                         </div>
                         ) : null;
                       })()}
-                      {dealer === 'computer' && (gameState === 'cribSelect' || gameState === 'play' || gameState === 'counting') && (handsCountedThisRound < 2 || cribRevealPhase === 'revealing') && (() => {
+                      {dealer === 'computer' && (gameState === 'cribSelect' || gameState === 'play' || gameState === 'counting') && (handsCountedThisRound < 2 || showCribHere) && (() => {
                         const pileCount = gameState === 'cribSelect' ? cribCardsInPile : 4;
                         return (
-                        <div ref={cribPileRef} className="flex flex-col items-center">
-                          <div className="relative w-12 h-16 cursor-pointer" onClick={() => setShowCardBackPreview(true)}>
+                        <div data-crib-pile className={`flex flex-col items-center ${showCribHere && cribRevealPhase === 'done' ? 'invisible' : ''}`}>
+                          <div ref={cribPileRef} className="relative w-12 h-16 cursor-pointer" onClick={() => setShowCardBackPreview(true)}>
                             {pileCount === 0 ? (
                               <div className="opacity-40">
                                 <CardBack size="lg" />
@@ -3507,7 +3544,7 @@ export default function CribbageGame({ onLogout }) {
                             ) : (
                               <>
                                 {[0, 1, 2, 3].filter(i => pileCount > i).map(i => (
-                                  <div key={i} className="absolute" style={{ top: `${i * 4}px`, left: `${i * 2}px`, opacity: 1 - i * 0.07 }}>
+                                  <div key={i} className="absolute flex" style={{ ...cribOffset(i), opacity: 1 - i * 0.07 }}>
                                     <CardBack size="lg" />
                                   </div>
                                 ))}
@@ -3518,9 +3555,9 @@ export default function CribbageGame({ onLogout }) {
                         </div>
                         );
                       })()}
-                      <div className="grid">
+                      <div className="hand-stack grid">
                         {/* Hand cards - always rendered to maintain container size; invisible during crib reveal */}
-                        <div ref={computerHandRef} className={`col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1 ${showCribHere ? 'invisible' : ''}`}>
+                        <div ref={computerHandRef} className={`hand-row col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1 ${showCribHere ? 'invisible' : ''}`}>
                           {(gameState === 'dealing' ? computerHand :
                             gameState === 'counting' || gameState === 'gameOver' ? computerHand :
                             gameState === 'play' ? computerPlayHand :
@@ -3541,9 +3578,9 @@ export default function CribbageGame({ onLogout }) {
                         </div>
                         {/* Crib cards - same grid cell so cell expands to fit both */}
                         {showCribHere && (
-                          <div ref={cribDisplayRef} className="col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1">
-                            {(cribRevealPhase === 'revealing' ? cribRevealedCards : crib).map((card, idx) => (
-                              <div key={idx} style={{ marginTop: idx % 2 === 1 ? '4px' : '0' }}>
+                          <div ref={cribDisplayRef} className="hand-row col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1">
+                            {crib.map((card, idx) => (
+                              <div key={idx} style={{ marginTop: idx % 2 === 1 ? '4px' : '0', visibility: cribRevealPhase === 'revealing' && idx >= cribRevealedCards.length ? 'hidden' : undefined }}>
                                 <PlayingCard card={card} highlighted={cribHighlighted} />
                               </div>
                             ))}
@@ -3562,19 +3599,24 @@ export default function CribbageGame({ onLogout }) {
                     <div className="bg-green-700 rounded p-4">
                       {/* Computer's played cards */}
                       <div className="mb-3">
-                        <div className="text-xs mb-1">Computer's plays:</div>
-                        <div ref={computerPlayAreaRef} className="flex flex-wrap justify-center [&>*:not(:first-child)]:-ml-2 min-h-[40px]">
+                        <div className="text-xs mb-1">Computer&apos;s plays:</div>
+                        <div ref={computerPlayAreaRef} className="play-row flex flex-wrap justify-center [&>*:not(:first-child)]:-ml-2 min-h-[40px]">
                           {computerPlayedCards.map((card, idx) => (
                             <div key={idx} className={idx === landingCardIndex && landingIsComputer ? 'animate-[cardLand_0.3s_ease-out]' : ''} style={{ marginTop: idx % 2 === 1 ? '3px' : '0' }}>
                               <PlayedCard card={card} />
                             </div>
                           ))}
+                          {flyingCard?.isComputer === true && (
+                            <div className="invisible" style={{ marginTop: computerPlayedCards.length % 2 ? 3 : 0 }}>
+                              <PlayedCard ref={landingRef} card={flyingCard.card} />
+                            </div>
+                          )}
                         </div>
                       </div>
                       {/* Player's played cards */}
                       <div>
                         <div className="text-xs mb-1">Your plays:</div>
-                        <div ref={playerPlayAreaRef} className="flex flex-wrap justify-center [&>*:not(:first-child)]:-ml-2 min-h-[40px]">
+                        <div ref={playerPlayAreaRef} className="play-row flex flex-wrap justify-center [&>*:not(:first-child)]:-ml-2 min-h-[40px]">
                           {playerPlayedCards.map((card, idx) => (
                             <div
                               key={idx}
@@ -3584,6 +3626,11 @@ export default function CribbageGame({ onLogout }) {
                               <PlayedCard card={card} />
                             </div>
                           ))}
+                          {flyingCard?.isComputer === false && (
+                            <div className="invisible" style={{ marginTop: playerPlayedCards.length % 2 ? 3 : 0 }}>
+                              <PlayedCard ref={landingRef} card={flyingCard.card} />
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -3631,10 +3678,11 @@ export default function CribbageGame({ onLogout }) {
                     <div className="text-sm mb-2">
                       {showCribHere ? "Crib (Yours):" : gameState === 'dealing' ? 'Your Hand:' : `Your Hand: (${gameState === 'play' ? playerPlayHand.length : gameState === 'counting' ? 4 : playerHand.length} cards)`}
                     </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4">
-                      <div className="grid">
-                        {/* Hand cards - always rendered to maintain container size; invisible during crib reveal */}
-                        <div ref={playerHandContainerRef} className={`col-start-1 row-start-1 flex justify-center overflow-visible [&>*:not(:first-child)]:-ml-1 ${showCribHere ? 'invisible' : ''}`}>
+                    <div className="hand-region flex flex-wrap items-center justify-center gap-2 sm:gap-4">
+                      <div className="hand-stack grid">
+                        {gameState === 'play' && peggingSelectedCard && preference.size !== 'standard' &&
+                          <div className="col-start-1 row-start-2 text-center text-sm text-cyan-200 w-0 min-w-full">Tap again to play, or tap another card</div>}
+                        <div ref={playerHandContainerRef} className={`hand-row col-start-1 row-start-1 flex justify-center overflow-visible [&>*:not(:first-child)]:-ml-1 ${showCribHere ? 'invisible' : ''}`}>
                           {(gameState === 'dealing' ? playerHand :
                             gameState === 'cribSelect' ? playerHand :
                             gameState === 'play' ? playerPlayHand :
@@ -3655,7 +3703,7 @@ export default function CribbageGame({ onLogout }) {
                             }}>
                               {gameState === 'play' && peggingSelectedCard &&
                                peggingSelectedCard.rank === card.rank && peggingSelectedCard.suit === card.suit && (
-                                <div className="absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap bg-gray-900 text-cyan-300 text-xs px-2 py-1 rounded shadow-lg border border-cyan-400/30 z-10 pointer-events-none">
+                                <div className="peg-hint absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap bg-gray-900 text-cyan-300 text-xs px-2 py-1 rounded shadow-lg border border-cyan-400/30 z-10 pointer-events-none">
                                   Tap again to play, or tap another card
                                 </div>
                               )}
@@ -3698,9 +3746,9 @@ export default function CribbageGame({ onLogout }) {
                         </div>
                         {/* Crib cards - same grid cell so cell expands to fit both */}
                         {showCribHere && (
-                          <div ref={cribDisplayRef} className="col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1">
-                            {(cribRevealPhase === 'revealing' ? cribRevealedCards : crib).map((card, idx) => (
-                              <div key={idx} style={{ marginTop: idx % 2 === 1 ? '4px' : '0' }}>
+                          <div ref={cribDisplayRef} className="hand-row col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1">
+                            {crib.map((card, idx) => (
+                              <div key={idx} style={{ marginTop: idx % 2 === 1 ? '4px' : '0', visibility: cribRevealPhase === 'revealing' && idx >= cribRevealedCards.length ? 'hidden' : undefined }}>
                                 <PlayingCard card={card} highlighted={cribHighlighted} />
                               </div>
                             ))}
@@ -3717,7 +3765,7 @@ export default function CribbageGame({ onLogout }) {
                               <div key={i} className={`absolute ${cardBack.sceneImage ? '' : `${cardBack.bg} border-2 ${cardBack.border}`} rounded overflow-hidden flex items-center justify-center`}
                                 style={{ width: '40px', height: '56px', top: `${-i * 2}px`, left: `${i * 1}px`, ...(cardBack.sceneImage ? { backgroundColor: cardBack.bgHex || '#fef3c7' } : {}) }}
                               >
-                                {cardBack.sceneImage ? <img src={cardBack.sceneImage} alt="" className="absolute inset-0 w-full h-full object-contain rounded" draggable={false} /> : <><div className="absolute inset-0" style={{ background: cardBack.pattern }} />{cardBack.type === 'fullcard' ? (cardBack.sceneSvg ? <div className="absolute inset-0" dangerouslySetInnerHTML={{ __html: cardBack.sceneSvg }} /> : <span className="relative select-none" style={{ fontSize: '40px', lineHeight: 1, transform: 'scaleY(1.4)' }}>{cardBack.centerIcon}</span>) : <span className={`relative ${cardBack.iconColor} select-none ${cardBack.centerIcon.length > 1 ? 'text-lg' : 'text-sm'}`}>{cardBack.centerIcon}</span>}</>}
+                                {cardBack.sceneImage ? <PaintingFace design={cardBack} alt="" className="absolute inset-0 w-full h-full object-contain rounded" draggable={false} /> : <><div className="absolute inset-0" style={{ background: cardBack.pattern }} />{cardBack.type === 'fullcard' ? (cardBack.sceneSvg ? <div className="absolute inset-0" dangerouslySetInnerHTML={{ __html: cardBack.sceneSvg }} /> : <span className="relative select-none" style={{ fontSize: '40px', lineHeight: 1, transform: 'scaleY(1.4)' }}>{cardBack.centerIcon}</span>) : <span className={`relative ${cardBack.iconColor} select-none ${cardBack.centerIcon.length > 1 ? 'text-lg' : 'text-sm'}`}>{cardBack.centerIcon}</span>}</>}
                               </div>
                             ))}
                           </div>
@@ -3725,11 +3773,11 @@ export default function CribbageGame({ onLogout }) {
                         </div>
                         ) : null;
                       })()}
-                      {dealer === 'player' && (gameState === 'cribSelect' || gameState === 'play' || gameState === 'counting') && (handsCountedThisRound < 2 || cribRevealPhase === 'revealing') && (() => {
+                      {dealer === 'player' && (gameState === 'cribSelect' || gameState === 'play' || gameState === 'counting') && (handsCountedThisRound < 2 || showCribHere) && (() => {
                         const pileCount = gameState === 'cribSelect' ? cribCardsInPile : 4;
                         return (
-                        <div ref={cribPileRef} className="flex flex-col items-center">
-                          <div className="relative w-12 h-16 cursor-pointer" onClick={() => setShowCardBackPreview(true)}>
+                        <div data-crib-pile className={`flex flex-col items-center ${showCribHere && cribRevealPhase === 'done' ? 'invisible' : ''}`}>
+                          <div ref={cribPileRef} className="relative w-12 h-16 cursor-pointer" onClick={() => setShowCardBackPreview(true)}>
                             {pileCount === 0 ? (
                               <div className="opacity-40">
                                 <CardBack size="lg" />
@@ -3737,7 +3785,7 @@ export default function CribbageGame({ onLogout }) {
                             ) : (
                               <>
                                 {[0, 1, 2, 3].filter(i => pileCount > i).map(i => (
-                                  <div key={i} className="absolute" style={{ top: `${i * 4}px`, left: `${i * 2}px`, opacity: 1 - i * 0.07 }}>
+                                  <div key={i} className="absolute flex" style={{ ...cribOffset(i), opacity: 1 - i * 0.07 }}>
                                     <CardBack size="lg" />
                                   </div>
                                 ))}
@@ -3760,7 +3808,7 @@ export default function CribbageGame({ onLogout }) {
                     actualScore hasn't been set yet (normal) OR actualScore is stale from
                     a previous count sub-phase (pendingCountContinue is null — during normal
                     gameplay they're always set together in the same React batch). Bug #77. */}
-                {gameState === 'counting' && (!actualScore || !pendingCountContinue) && !pendingScore && !computerClaimedScore &&
+                {gameState === 'counting' && (!actualScore || !pendingCountContinue) && !pendingScore && computerClaimedScore === null &&
                  counterIsComputer === false && (
                   <div className={`mb-4 ${cribRevealPhase === 'revealing' ? 'invisible' : ''}`}>
                     <ScoreSelector onSelect={(score) => submitPlayerCount(score)} />
@@ -3789,10 +3837,10 @@ export default function CribbageGame({ onLogout }) {
                         Wrong Muggins Call!
                       </div>
                       <div className="text-sm text-gray-300">
-                        Computer's count was correct. Choose penalty below.
+                        Computer&apos;s count was correct. Choose penalty below.
                       </div>
                       <div className="text-xs text-gray-400 mt-2">
-                        This preference will be saved for future games
+                        Change this later in Menu → Muggins Penalty.
                       </div>
                     </div>
                   </div>
@@ -3861,7 +3909,7 @@ export default function CribbageGame({ onLogout }) {
                 />
 
                 {/* Debug Panel */}
-                <DebugPanel
+                {!guest && <DebugPanel
                   debugLog={debugLog}
                   gameLog={gameLog}
                   gameState={{
@@ -3899,12 +3947,13 @@ export default function CribbageGame({ onLogout }) {
                   showBugModalExternal={showBugReport}
                   onBugModalClose={() => setShowBugReport(false)}
                   userEmail={user?.attributes?.email || user?.username || 'unknown'}
-                />
+                />}
               </>
             )}
           </CardContent>
         </Card>
 
+        {!guest && <>
         {/* Bug Report Viewer Modal */}
         <BugReportViewer
           isOpen={showBugReportViewer}
@@ -3969,15 +4018,16 @@ export default function CribbageGame({ onLogout }) {
           </div>
         )}
 
+        </>}
         {/* Bottom padding to account for sticky action bar */}
-        {gameState !== 'menu' && requiredAction.requiresButton && (
-          <div className="h-20" />
+        {showActions && (
+          <div style={{ height: "var(--action-height, 5rem)" }} />
         )}
       </div>
 
       {/* Sticky action bar - always visible at bottom on mobile */}
-      {gameState !== 'menu' && requiredAction.requiresButton && (
-        <div className="fixed bottom-0 left-0 right-0 bg-gray-900/95 border-t border-gray-700 p-3 z-40 backdrop-blur-sm">
+      {showActions && (
+        <div ref={actionBar} className="game-actions fixed bottom-0 left-0 right-0 bg-gray-900/95 border-t border-gray-700 p-3 z-40 backdrop-blur-sm">
           <div className="max-w-md mx-auto text-center">
             <ActionButtons
               requiredAction={requiredAction}
@@ -4002,6 +4052,21 @@ export default function CribbageGame({ onLogout }) {
         </div>
       )}
     </div>
+    {/* Mount after the table so the landing ref is attached before measurement. */}
+    {flyingCard && (
+      <FlyingCard
+        key={`${flyingCard.card.rank}${flyingCard.card.suit}${flyingCard.faceDown ? '-fd' : ''}${flyingCard.className || ''}`}
+        card={flyingCard.card}
+        enlarged={preference.size !== 'standard'}
+        target={flyingCard.target}
+        landingRef={flyingCard.isComputer === undefined ? cribPileRef : landingRef}
+        offset={flyingCard.isComputer === undefined && !flyingCard.target ? cribOffset(cribCardsInPile) : undefined}
+        startRect={flyingCard.startRect}
+        onComplete={flyingCard.onComplete}
+        faceDown={flyingCard.faceDown || false}
+        className={flyingCard.className || 'flying-card'}
+      />
+    )}
     </>
     {showCardBackPreview && <CardBackPreview design={cardBack} onClose={() => setShowCardBackPreview(false)} />}
     </CardBackContext.Provider>

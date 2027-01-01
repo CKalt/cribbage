@@ -3,27 +3,30 @@
 // DeckCut Variants — Three visual approaches to deck cutting
 // Each variant uses DeckCardFace for the card back and RevealedCard for the cut card
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useEffectEvent } from 'react';
 import { useCardBack } from './CardBackContext';
 import { DeckCardFace, RevealedCard } from './DeckCutShared';
 
-// Shared lift animation hook
-function useLiftAnimation({ revealedCard, showCutAnimation, onCut }) {
+// Sync computer cuts and deck resets with the next paint. A tap starts
+// immediately, so the matching reveal must not restart the animation.
+function useCutTrigger(showCutAnimation, revealedCard, active, start, reset) {
+  const sync = useEffectEvent(() => {
+    if (!showCutAnimation && !active) return;
+    return requestAnimationFrame(() => {
+      if (showCutAnimation && !active) start();
+      else if (!showCutAnimation && !revealedCard && active) reset();
+    });
+  });
+
+  useEffect(() => {
+    const frame = sync();
+    return () => cancelAnimationFrame(frame);
+  }, [showCutAnimation, revealedCard]);
+}
+
+export function useLiftAnimation({ revealedCard, showCutAnimation, onCut }) {
   const [hasCut, setHasCut] = useState(false);
   const [liftPhase, setLiftPhase] = useState('idle');
-
-  useEffect(() => {
-    if (revealedCard === null && !showCutAnimation) {
-      setHasCut(false);
-      setLiftPhase('idle');
-    }
-  }, [revealedCard, showCutAnimation]);
-
-  useEffect(() => {
-    if (showCutAnimation && !hasCut) {
-      startCut();
-    }
-  }, [showCutAnimation]);
 
   const startCut = () => {
     setHasCut(true);
@@ -32,6 +35,11 @@ function useLiftAnimation({ revealedCard, showCutAnimation, onCut }) {
     setTimeout(() => setLiftPhase('fading'), 600);
     setTimeout(() => setLiftPhase('done'), 1000);
   };
+
+  useCutTrigger(showCutAnimation, revealedCard, hasCut, startCut, () => {
+    setHasCut(false);
+    setLiftPhase('idle');
+  });
 
   const handleClick = (disabled) => {
     if (disabled || hasCut) return;
@@ -63,7 +71,7 @@ export function AngledDeck({
     <div className="flex flex-col items-center">
       {label && <div className="text-sm text-gray-400 mb-3">{label}</div>}
 
-      <div className="relative" style={{ width: ANGLED_W + 30, height: ANGLED_H + 120, perspective: '800px' }}>
+      <div className="relative" style={{ width: ANGLED_W + 30, height: hasCut ? 'calc(var(--card-h, 112px) + 242px)' : ANGLED_H + 120, perspective: '800px' }}>
 
         {/* Lifted top portion */}
         {showLifted && (
@@ -88,7 +96,7 @@ export function AngledDeck({
           <div
             className="absolute z-30"
             style={{
-              left: (ANGLED_W + 30 - 80) / 2,
+              left: '50%', translate: '-50% 0',
               top: 20,
               transition: 'all 0.4s ease-out 0.3s',
               opacity: isLifted ? 1 : 0,
@@ -105,7 +113,7 @@ export function AngledDeck({
           className={`absolute transition-all duration-500 ${disabled ? 'opacity-60 cursor-not-allowed' : hasCut ? '' : 'cursor-pointer active:scale-[0.97]'}`}
           style={{
             left: 10,
-            top: hasCut ? 140 : 10,
+            top: hasCut ? 'calc(var(--card-h, 112px) + 28px)' : 10,
             width: ANGLED_W, height: ANGLED_H,
             transformStyle: 'preserve-3d',
             transform: 'rotateX(25deg) rotateY(-8deg)',
@@ -166,7 +174,7 @@ export function SideEdgeDeck({
     <div className="flex flex-col items-center">
       {label && <div className="text-sm text-gray-400 mb-3">{label}</div>}
 
-      <div className="relative" style={{ width: SIDE_W + 20, height: SIDE_H + EDGE_HEIGHT + 130 }}>
+      <div className="relative" style={{ width: SIDE_W + 20, height: hasCut ? 'calc(var(--card-h, 112px) + 232px)' : SIDE_H + EDGE_HEIGHT + 130 }}>
 
         {/* Lifted portion: card + top half of edge */}
         {showLifted && (
@@ -194,7 +202,7 @@ export function SideEdgeDeck({
           <div
             className="absolute z-30"
             style={{
-              left: (SIDE_W + 20 - 80) / 2,
+              left: '50%', translate: '-50% 0',
               top: 20,
               transition: 'all 0.4s ease-out 0.3s',
               opacity: isLifted ? 1 : 0,
@@ -211,7 +219,7 @@ export function SideEdgeDeck({
           className={`absolute transition-all duration-500 ${disabled ? 'opacity-60 cursor-not-allowed' : hasCut ? '' : 'cursor-pointer active:scale-[0.97]'}`}
           style={{
             left: 10,
-            top: hasCut ? 140 : 10,
+            top: hasCut ? 'calc(var(--card-h, 112px) + 28px)' : 10,
             width: SIDE_W,
           }}
         >
@@ -262,7 +270,7 @@ export function IsometricDeck({
     <div className="flex flex-col items-center">
       {label && <div className="text-sm text-gray-400 mb-3">{label}</div>}
 
-      <div className="relative" style={{ width: ISO_W + ISO_LAYERS * 2 + 20, height: ISO_H + ISO_LAYERS * 2 + 120 }}>
+      <div className="relative" style={{ width: ISO_W + ISO_LAYERS * 2 + 20, height: hasCut ? 'calc(var(--card-h, 112px) + 223px)' : ISO_H + ISO_LAYERS * 2 + 120 }}>
 
         {/* Lifted portion */}
         {showLifted && (
@@ -284,7 +292,7 @@ export function IsometricDeck({
           <div
             className="absolute z-30"
             style={{
-              left: (ISO_W + ISO_LAYERS * 2 + 20 - 80) / 2,
+              left: '50%', translate: '-50% 0',
               top: 15,
             }}
           >
@@ -300,7 +308,8 @@ export function IsometricDeck({
           className={`absolute transition-all duration-500 ${disabled ? 'opacity-60 cursor-not-allowed' : hasCut ? '' : 'cursor-pointer active:scale-[0.97]'}`}
           style={{
             left: 10,
-            top: hasCut ? 135 : 10,
+            width: ISO_W, height: ISO_H,
+            top: hasCut ? 'calc(var(--card-h, 112px) + 23px)' : 10,
           }}
         >
           {/* Offset shadow layers */}
@@ -382,20 +391,6 @@ export function BookOpenDeck({
   const [phase, setPhase] = useState('idle'); // idle | splitting | split | flipping | revealed
   const [splitPoint, setSplitPoint] = useState(0.5);
 
-  // Reset when revealedCard cleared
-  useEffect(() => {
-    if (revealedCard === null && !showCutAnimation) {
-      setPhase('idle');
-    }
-  }, [revealedCard, showCutAnimation]);
-
-  // External trigger (computer cut)
-  useEffect(() => {
-    if (showCutAnimation && phase === 'idle') {
-      startCut();
-    }
-  }, [showCutAnimation]);
-
   const startCut = () => {
     const sp = 0.3 + Math.random() * 0.4; // 30-70% split
     setSplitPoint(sp);
@@ -404,6 +399,8 @@ export function BookOpenDeck({
     setTimeout(() => setPhase('flipping'), 350);
     setTimeout(() => setPhase('revealed'), 1100);
   };
+
+  useCutTrigger(showCutAnimation, revealedCard, phase !== 'idle', startCut, () => setPhase('idle'));
 
   const handleClick = () => {
     if (disabled || phase !== 'idle') return;
@@ -424,7 +421,7 @@ export function BookOpenDeck({
       {label && <div className="text-sm text-gray-400 mb-3">{label}</div>}
 
       {/* 3D perspective container */}
-      <div style={{ perspective: '1000px', perspectiveOrigin: 'center 30%', width: BOOK_W + 20, height: BOOK_CARD_H + BOOK_EDGE_H + 100 }}>
+      <div style={{ perspective: '1000px', perspectiveOrigin: 'center 30%', width: BOOK_W + 20, height: isSplit ? 'calc(144px + var(--card-h, 112px))' : BOOK_CARD_H + BOOK_EDGE_H + 100 }}>
 
         {/* Top stack — only appears after split, rotates open like a book */}
         {(isSplit || isFlipping) && (

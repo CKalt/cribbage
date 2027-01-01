@@ -1,5 +1,7 @@
 'use client';
 
+import { useAuth } from '@/contexts/AuthContext';
+
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 
@@ -13,6 +15,7 @@ export default function BugReportViewer({
   userEmail,
   onUnreadCountChange
 }) {
+  const { accountFetch } = useAuth();
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -31,8 +34,8 @@ export default function BugReportViewer({
     setLoading(true);
     setError(null);
     try {
-      const url = `/api/bug-reports?email=${encodeURIComponent(userEmail)}${showArchived ? '&archived=true' : ''}`;
-      const response = await fetch(url);
+      const url = `/api/bug-reports${showArchived ? '?archived=true' : ''}`;
+      const response = await accountFetch(url);
       const data = await response.json();
       if (data.success) {
         setReports(data.reports);
@@ -52,7 +55,7 @@ export default function BugReportViewer({
 
   const archiveReport = async (reportId) => {
     try {
-      const response = await fetch(`/api/bug-reports/${reportId}/archive`, { method: 'POST' });
+      const response = await accountFetch(`/api/bug-reports/${reportId}/archive`, { method: 'POST' });
       const data = await response.json();
       if (data.success) {
         // Remove from local state and refresh
@@ -71,7 +74,7 @@ export default function BugReportViewer({
 
   const markAsSeen = async (reportId) => {
     try {
-      await fetch(`/api/bug-reports/${reportId}/seen`, { method: 'POST' });
+      await accountFetch(`/api/bug-reports/${reportId}/seen`, { method: 'POST' });
       // Update local state
       setReports(prev => prev.map(r =>
         r.id === reportId ? { ...r, seenByUser: true, hasUnreadReplies: false } : r

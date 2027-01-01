@@ -46,6 +46,7 @@ export const PERSISTED_STATE_KEYS = [
   'peggingHistory',
   'countingHistory',
   'computerCountingHand',
+  'computerCaught',
 
   // Counting phase
   'countingTurn',
@@ -200,6 +201,8 @@ export function hasSignificantChange(prevState, nextState) {
     'cutCard',
     'allPlayedCards',
     'handsCountedThisRound',
+    'computerClaimedScore',
+    'computerCaught',
     'dealer',
   ];
 

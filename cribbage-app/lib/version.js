@@ -1,10 +1,10 @@
 // Single source of truth for app version
-export const APP_VERSION = 'v0.3.0-b236-20260522';
+export const APP_VERSION = 'v0.3.0-b241-20270101';
 export const RELEASE_NOTE = `Thank you for playing Cribbage! 🎴
 
-New in this release:
-- Big score displays in the top corners — your score (blue, left) and computer's (red, right)
-- Fixed: ghost card no longer appears in hand when playing during pegging
+You can now play a full game as a guest. Refresh this tab to resume an unfinished guest game if your browser allows it.
+
+Sign in to keep your record and resume across devices. Guest results stay separate from your account.
 
 Happy playing!`;
 

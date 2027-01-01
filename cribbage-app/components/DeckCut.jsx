@@ -3,10 +3,9 @@
 // DeckCut Component — Lift-and-reveal deck cutting experience
 // Shows a large card-back stack. On tap, top portion lifts to reveal cut card.
 
-import { useState, useEffect } from 'react';
 import { useCardBack } from './CardBackContext';
 import { DeckCardFace, RevealedCard } from './DeckCutShared';
-import { AngledDeck, SideEdgeDeck, IsometricDeck, BookOpenDeck } from './DeckCutVariants';
+import { useLiftAnimation, AngledDeck, SideEdgeDeck, IsometricDeck, BookOpenDeck } from './DeckCutVariants';
 
 // Re-export shared components for backward compatibility
 export { DeckCardFace, RevealedCard } from './DeckCutShared';
@@ -19,59 +18,16 @@ const DECK_H = 168;
  * Visual deck that player can cut by tapping.
  * Shows a 3D card stack. On tap, top portion lifts to reveal the cut card.
  */
-export default function DeckCut({
-  onCut,
-  disabled = false,
-  label = '',
-  revealedCard = null,
-  showCutAnimation = false,
-  variant = 'classic'
-}) {
-  // Dispatch to variant components if not classic
-  if (variant === 'book-open') return <BookOpenDeck onCut={onCut} disabled={disabled} label={label} revealedCard={revealedCard} showCutAnimation={showCutAnimation} />;
-  if (variant === 'angled') return <AngledDeck onCut={onCut} disabled={disabled} label={label} revealedCard={revealedCard} showCutAnimation={showCutAnimation} />;
-  if (variant === 'side-edge') return <SideEdgeDeck onCut={onCut} disabled={disabled} label={label} revealedCard={revealedCard} showCutAnimation={showCutAnimation} />;
-  if (variant === 'isometric') return <IsometricDeck onCut={onCut} disabled={disabled} label={label} revealedCard={revealedCard} showCutAnimation={showCutAnimation} />;
-  const [hasCut, setHasCut] = useState(false);
-  const [liftPhase, setLiftPhase] = useState('idle'); // idle | lifting | lifted | fading | done
+const variants = { 'book-open': BookOpenDeck, angled: AngledDeck, 'side-edge': SideEdgeDeck, isometric: IsometricDeck };
+
+export default function DeckCut({ variant, ...props }) {
+  const Deck = Object.hasOwn(variants, variant) ? variants[variant] : ClassicDeck;
+  return <Deck {...props} />;
+}
+
+function ClassicDeck({ onCut, disabled = false, label = '', revealedCard = null, showCutAnimation = false }) {
   const cardBack = useCardBack();
-
-  // Reset when revealedCard is cleared (e.g., deck reset between dealer cuts)
-  useEffect(() => {
-    if (revealedCard === null && !showCutAnimation) {
-      setHasCut(false);
-      setLiftPhase('idle');
-    }
-  }, [revealedCard, showCutAnimation]);
-
-  // When showCutAnimation is triggered externally (computer cut), start the lift
-  useEffect(() => {
-    if (showCutAnimation && !hasCut) {
-      startCutAnimation();
-    }
-  }, [showCutAnimation]);
-
-  const startCutAnimation = () => {
-    setHasCut(true);
-    setLiftPhase('lifting');
-    // Lift phase: top portion rises
-    setTimeout(() => setLiftPhase('lifted'), 50); // trigger CSS transition
-    // Fade phase: lifted portion starts fading
-    setTimeout(() => setLiftPhase('fading'), 600);
-    // Done: lifted portion gone
-    setTimeout(() => setLiftPhase('done'), 1000);
-  };
-
-  const handleDeckClick = () => {
-    if (disabled || hasCut) return;
-    startCutAnimation();
-    // Trigger the onCut callback after a brief delay
-    setTimeout(() => {
-      if (onCut) onCut(0.4 + Math.random() * 0.2);
-    }, 400);
-  };
-
-  const isLifted = liftPhase === 'lifted' || liftPhase === 'fading' || liftPhase === 'done';
+  const { hasCut, liftPhase, isLifted, handleClick } = useLiftAnimation({ revealedCard, showCutAnimation, onCut });
   const showRevealedCard = hasCut && revealedCard;
 
   return (
@@ -81,7 +37,7 @@ export default function DeckCut({
       {/* Main container — holds deck + lifted portion + revealed card */}
       <div
         className="relative"
-        style={{ width: DECK_W, height: DECK_H + 90 }}
+        style={{ width: DECK_W, height: hasCut ? 'calc(var(--card-h, 112px) + 194px)' : DECK_H + 90 }}
       >
         {/* Lifted top portion — rises up and fades */}
         {hasCut && liftPhase !== 'idle' && liftPhase !== 'done' && (
@@ -105,7 +61,7 @@ export default function DeckCut({
           <div
             className="absolute z-30 flex justify-center"
             style={{
-              left: (DECK_W - 80) / 2,
+              left: '50%', translate: '-50% 0',
               top: 10,
               transition: 'all 0.4s ease-out',
               transitionDelay: '0.3s',
@@ -119,13 +75,13 @@ export default function DeckCut({
 
         {/* Bottom deck — stays in place, shifts down slightly after cut */}
         <div
-          onClick={handleDeckClick}
+          onClick={() => handleClick(disabled)}
           className={`
             absolute left-0 transition-all duration-500
             ${disabled ? 'opacity-60 cursor-not-allowed' : hasCut ? '' : 'cursor-pointer active:scale-[0.97]'}
           `}
           style={{
-            top: hasCut ? 130 : 0,
+            top: hasCut ? 'calc(var(--card-h, 112px) + 18px)' : 0,
             width: DECK_W,
             height: DECK_H,
           }}

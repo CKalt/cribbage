@@ -34,7 +34,7 @@ export default function VersionNotification() {
 
     const checkVersion = async () => {
       try {
-        const response = await fetch('/api/version');
+        const response = await fetch('/api/version?client=' + encodeURIComponent(APP_VERSION), { cache: 'no-store' });
         if (response.ok) {
           const data = await response.json();
           const lastSeenVersion = localStorage.getItem(RELEASE_NOTES_SEEN_KEY);
@@ -46,20 +46,8 @@ export default function VersionNotification() {
             hasReleaseNote: !!data.releaseNote
           });
 
-          // If server has a newer version than client, force reload immediately
-          // Don't show a modal — old JS chunks may crash before user can tap "Upgrade"
+          // Let players finish their hand before choosing to refresh.
           if (data.version && data.version !== APP_VERSION) {
-            console.log('Version mismatch, forcing reload:', data.version, '!=', APP_VERSION);
-            const reloadKey = 'version-mismatch-reload';
-            const lastReload = sessionStorage.getItem(reloadKey);
-            const now = Date.now();
-            // Prevent infinite reload loop — only auto-reload if we haven't in the last 10s
-            if (!lastReload || now - parseInt(lastReload, 10) > 10000) {
-              sessionStorage.setItem(reloadKey, now.toString());
-              window.location.href = window.location.pathname + '?_cb=' + Date.now();
-              return;
-            }
-            // If we already reloaded recently and still mismatched, show modal as fallback
             setModalState({ version: data.version, releaseNote: data.releaseNote, isNewLoad: false });
           }
           // If versions match but user hasn't seen this version's release notes, show "What's New"

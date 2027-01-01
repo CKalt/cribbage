@@ -11,6 +11,7 @@ Usage:
 """
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -22,69 +23,46 @@ from PIL import Image
 ORIGINALS_DIR = Path("originals")
 OUTPUT_DIR = Path("public/card-backs")
 
-# White detection threshold: pixels with ALL channels > this are "white"
-WHITE_THRESHOLD = 250
-
-# Safety margin: extra pixels to crop inward past the detected boundary
-SAFETY_MARGIN = 3
-
-# Number of sample lines to scan per edge (spread across the middle 60% to avoid corners)
-NUM_SAMPLES = 20
+# Near-white canvas can have compression noise. The cream card is warmer.
+WHITE_THRESHOLD = 235
 
 
-def find_white_boundary(img_array, edge, num_samples=NUM_SAMPLES):
-    """
-    Scan inward from the given edge along multiple sample lines.
-    Returns the number of pixels of white from that edge.
+def find_white_boundary(img_array, edge):
+    """Find the outer card edge by consensus across the middle 60% of each line."""
+    lines = img_array.transpose(1, 0, 2) if edge in ("left", "right") else img_array
+    if edge in ("bottom", "right"):
+        lines = lines[::-1]
+    width = lines.shape[1]
+    samples = lines[:, width // 5:width * 4 // 5]
+    coverage = (samples.min(axis=2) < WHITE_THRESHOLD).mean(axis=1)
+    # A stray dot or thin line in the background must not end the scan.
+    solid = coverage > 0.5
+    hits = np.flatnonzero(solid[:-2] & solid[1:-1] & solid[2:])
+    if not hits.size:
+        raise ValueError(f"No reliable {edge} edge")
+    return int(hits[0])
 
-    For each sample line, finds the first non-white pixel (any channel < WHITE_THRESHOLD).
-    Returns the maximum inset across all samples (conservative — removes all white).
-    """
-    h, w, _ = img_array.shape
 
-    # Sample lines spread across the middle 60% of the perpendicular axis
-    if edge in ('left', 'right'):
-        # Sample horizontal lines at various y positions
-        start = int(h * 0.2)
-        end = int(h * 0.8)
-        positions = np.linspace(start, end, num_samples, dtype=int)
-    else:
-        # Sample vertical lines at various x positions
-        start = int(w * 0.2)
-        end = int(w * 0.8)
-        positions = np.linspace(start, end, num_samples, dtype=int)
+def painting_bounds(pixels):
+    h, w = pixels.shape[:2]
+    left, right, top, bottom = (
+        find_white_boundary(pixels, side) for side in ("left", "right", "top", "bottom")
+    )
+    width, height = w - left - right, h - top - bottom
+    if width <= 0 or height <= 0:
+        raise ValueError("Invalid painting bounds")
+    return dict(x=left, y=top, width=width, height=height, sourceWidth=w, sourceHeight=h)
 
-    max_inset = 0
 
-    for pos in positions:
-        if edge == 'left':
-            line = img_array[pos, :, :]  # row at y=pos, all x
-            for x in range(w):
-                if np.min(line[x]) < WHITE_THRESHOLD:
-                    max_inset = max(max_inset, x)
-                    break
-        elif edge == 'right':
-            line = img_array[pos, :, :]
-            for x in range(w - 1, -1, -1):
-                if np.min(line[x]) < WHITE_THRESHOLD:
-                    inset = w - 1 - x
-                    max_inset = max(max_inset, inset)
-                    break
-        elif edge == 'top':
-            line = img_array[:, pos, :]  # column at x=pos, all y
-            for y in range(h):
-                if np.min(line[y]) < WHITE_THRESHOLD:
-                    max_inset = max(max_inset, y)
-                    break
-        elif edge == 'bottom':
-            line = img_array[:, pos, :]
-            for y in range(h - 1, -1, -1):
-                if np.min(line[y]) < WHITE_THRESHOLD:
-                    inset = h - 1 - y
-                    max_inset = max(max_inset, inset)
-                    break
-
-    return max_inset
+def display_bounds():
+    """Measure the existing WebPs without re-encoding the paintings."""
+    result = {}
+    for path in sorted(OUTPUT_DIR.glob("*.webp")):
+        with Image.open(path) as image:
+            box = painting_bounds(np.asarray(image.convert("RGB")))
+        if box["width"] != box["sourceWidth"] or box["height"] != box["sourceHeight"]:
+            result["/card-backs/" + path.name] = box
+    return result
 
 
 def crop_painting(input_path, output_path):
@@ -99,19 +77,9 @@ def crop_painting(input_path, output_path):
     print(f"\nProcessing: {input_path}")
     print(f"  Original size: {w}x{h}")
 
-    # Detect white boundaries
-    left = find_white_boundary(img_array, 'left')
-    right = find_white_boundary(img_array, 'right')
-    top = find_white_boundary(img_array, 'top')
-    bottom = find_white_boundary(img_array, 'bottom')
-
-    print(f"  White boundaries: left={left}px, right={right}px, top={top}px, bottom={bottom}px")
-
-    # Apply safety margin (crop a few extra pixels inward)
-    left = left + SAFETY_MARGIN
-    right = right + SAFETY_MARGIN
-    top = top + SAFETY_MARGIN
-    bottom = bottom + SAFETY_MARGIN
+    box = painting_bounds(img_array)
+    left, top = box["x"], box["y"]
+    right, bottom = w - left - box["width"], h - top - box["height"]
 
     # Crop
     crop_box = (left, top, w - right, h - bottom)
@@ -134,7 +102,12 @@ def main():
     parser = argparse.ArgumentParser(description="Auto-crop painting card back images")
     parser.add_argument("input", nargs="?", help="Path to a single original PNG")
     parser.add_argument("--all", action="store_true", help="Process all PNGs in originals/")
+    parser.add_argument("--display-bounds", action="store_true",
+                        help="Print WebP display bounds for lib/paintingBounds.json")
     args = parser.parse_args()
+    if args.display_bounds:
+        print(json.dumps(display_bounds(), indent=2))
+        return
 
     if not args.all and not args.input:
         parser.print_help()

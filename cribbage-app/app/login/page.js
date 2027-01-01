@@ -41,7 +41,7 @@ export default function Login() {
 
     cognitoUser.authenticateUser(authenticationDetails, {
       onSuccess: (result) => {
-        localStorage.setItem('isLoggedIn', 'true');
+        try { localStorage.setItem('isLoggedIn', 'true'); } catch { /* Session only. */ }
 
         setCookie(null, 'token', result.getIdToken().getJwtToken(), {
           maxAge: 30 * 24 * 60 * 60,
@@ -73,6 +73,7 @@ export default function Login() {
     <div className="min-h-screen flex flex-col items-center justify-center bg-green-900">
       <div className="w-96 p-10 bg-green-800 rounded-lg shadow-xl border border-green-700">
         <h1 className="text-2xl font-bold text-center mb-6 text-white">Login</h1>
+        <Link href="/" className="block text-center underline text-green-200 py-3">Back to guest play</Link>
         <form onSubmit={login} className="flex flex-col">
           <input
             type="email"
