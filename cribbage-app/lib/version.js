@@ -1,10 +1,10 @@
 // Single source of truth for app version
-export const APP_VERSION = 'v0.3.0-b240-20270101';
+export const APP_VERSION = 'v0.3.0-b241-20270101';
 export const RELEASE_NOTE = `Thank you for playing Cribbage! 🎴
 
-Harvest now shows its full cream border without the extra white strip at the bottom.
+You can now play a full game as a guest. Refresh this tab to resume an unfinished guest game if your browser allows it.
 
-Tap a card back to see the artwork without the game showing through.
+Sign in to keep your record and resume across devices. Guest results stay separate from your account.
 
 Happy playing!`;
 
