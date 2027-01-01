@@ -31,7 +31,7 @@
 <a id="toc-13"></a>
 - [x] [Step 3.3: Offer an account after a game 🤖](#step-33-offer-an-account-after-a-game-🤖)
 <a id="toc-14"></a>
-- [ ] [Phase 4: Verify and release safely 🤖👤](#phase-4-verify-and-release-safely-🤖👤)
+- [x] [Phase 4: Verify and release safely 🤖👤](#phase-4-verify-and-release-safely-🤖👤)
 <a id="toc-15"></a>
 - [x] [Step 4.1: Automate guest and signed-in regressions 🤖](#step-41-automate-guest-and-signed-in-regressions-🤖)
 <a id="toc-16"></a>
@@ -39,7 +39,7 @@
 <a id="toc-17"></a>
 - [ ] [Step 4.3: Accept the guest experience on beta 👤](#step-43-accept-the-guest-experience-on-beta-👤)
 <a id="toc-18"></a>
-- [ ] [Step 4.4: Switch live traffic and verify rollback 🤖👤](#step-44-switch-live-traffic-and-verify-rollback-🤖👤)
+- [x] [Step 4.4: Switch live traffic and verify rollback 🤖👤](#step-44-switch-live-traffic-and-verify-rollback-🤖👤)
 
 ## Overview
 
@@ -47,7 +47,7 @@
 
 2027-01-01 01:22 EST — Chris selected the current branch after approving the plan and tab-only guest recovery.
 
-**Status** · 2027-01-01 01:35 EST · crib · Chris approved guest play on adjustable-card-sizes. Implementation committed in 133006b. Mac verification passed. Beta and live deployment are pending.
+**Status** · 2027-01-01 12:26 EST · Live on crib EC2 from main 40e2bf2, release 904700f, b241. Chris requested direct deployment. Beta steps superseded without claiming beta acceptance.
 
 A new visitor should see **Play as Guest** immediately at [crib](https://cribbage.chrisk.com), choose a card size and play as many complete games against the computer as they like. A returning signed-in player should still see their usual menu, record and saved game.
 
@@ -68,7 +68,7 @@ A new visitor should see **Play as Guest** immediately at [crib](https://cribbag
 
 **Approved retention decision.** Keep one unfinished game in tab storage if available. No guest identity, cumulative guest statistics, automatic import or credit toward an account. Keep device preferences separate from player records. This release does not add a profile editor, a historical hand archive or multiplayer. Describe only the history the account actually stores.
 
-**Next action** — Chris to approve an isolated crib beta deployment before Step 4.2. Include the pending personal notice expiration changes through f194445 alongside guest play. Verify the actual web and API targets and isolate test storage first.
+**Next action** — Check physical phones and monitor account errors. Verify PM2 startup before a host reboot. Guest starts cannot be counted from the existing API logs.
 
 2027-01-01 01:20 EST — Approval recorded. The Mac checkout is still on the card sizing branch. No guest branch exists yet.
 
@@ -244,7 +244,9 @@ Keep **Play Again** primary after every guest game. Add one optional inline invi
 
 ## Phase 4: Verify and release safely 🤖👤
 
-- [ ] Phase 4: Verify and release safely 🤖👤
+- [x] Phase 4: Verify and release safely 🤖👤
+
+2027-01-01 12:26 EST — Chris requested gitm and deployment on main. The direct release replaced the public beta sequence. No user beta acceptance recorded. The release and isolated checks are complete.
 
 Treat beta testing, Chris’s acceptance and the public switch as separate milestones. Record dates, evidence and commit IDs here as work proceeds.
 
@@ -268,6 +270,8 @@ Cover the entry, privacy and transition checks above. Play both dealer positions
 
 - [ ] Step 4.2: Prepare a separate beta release 🤖
 
+2027-01-01 12:26 EST — Superseded by direct deployment. Beta on 3001 stayed unchanged. The isolated EC2 candidate on 3321 passed all 13 guest tests. Real Cognito sign-in with disposable storage verified the older cookie save, bearer resume at 32 points, one win and cleanup before connecting the authoritative data.
+
 Use Chris’s selected branch and explicitly list staged files. Create new commits and review the full diff against the running build. Confirm which pending changes are included. After beta deployment approval, bump `$(ggdir crib)/lib/version.js` and prepare an isolated EC2 beta build with separate game data and test identities. Verify the actual beta web, API, Cognito and storage targets before testing. Do not point test writes at live data.
 
 The last recorded crib rollout served live web b240 on 3320, most API requests on 3000 and beta on 3001. Recheck those mappings. A web-only switch would leave changed private handlers inactive. Exercise the candidate API with the candidate interface, and retain the previous beta for rollback.
@@ -280,6 +284,8 @@ The last recorded crib rollout served live web b240 on 3320, most API requests o
 
 - [ ] Step 4.3: Accept the guest experience on beta 👤
 
+2027-01-01 12:26 EST — Skipped at Chris’s request for deployment on main. Physical-device acceptance remains unverified.
+
 Chris opens the beta in a private phone browser. Confirm the invitation to play is immediately clear, choose a card size, finish a game without email and play again. Refresh a hand and check the recovery explanation. Try a guest game on desktop and sign into an account with a saved hand. Confirm the guest result never appears in that account and the saved hand remains intact.
 
 **Decision** — Record acceptance or specific issues here. Confirm the tab-only recovery and no-import wording. Request separate public deployment approval after acceptance.
@@ -288,7 +294,9 @@ Chris opens the beta in a private phone browser. Confirm the invitation to play 
 
 ## Step 4.4: Switch live traffic and verify rollback 🤖👤
 
-- [ ] Step 4.4: Switch live traffic and verify rollback 🤖👤
+- [x] Step 4.4: Switch live traffic and verify rollback 🤖👤
+
+2027-01-01 12:26 EST — Merged and pushed main 40e2bf2, including guest play, expired notice cleanup and b241. Verified archive checksum and EC2 build-1798823802432. Backed up data, reports and Nginx configuration. Retained 65 static files. With no active API connections, reloaded Nginx gracefully to serve web and API on 3321 from cribbage-web-b241. Confirmed old workers drained and stopped the former API on 3000. Public HTML matched the candidate, 18 assets loaded, anonymous game-state returned 401 and phone-sized guest play reached pegging through refresh without private calls. All 15 data files including nine saves and six statistics rows, plus the reports, matched the backups byte for byte. No live test result was written. Old tabs require a valid cookie. Reopen after sign-in if expired. Rollback uses b240 on 3320, the original PM2 cribbage API on 3000 and cribbage.conf.pre-b241 after Nginx validation. Drain writes before changing owners and retain current data. Shared PM2 startup configuration was not changed. Verify after reboot.
 
 After explicit approval, back up the active data, deployment configuration and version identifiers. Keep previous assets available for open tabs. Prepare a compatible API cutover with one authoritative store and a single active writer, draining old requests before changing ownership. Never replace newer records with the backup. Verify a signed-in game opened before the switch can still save. Pause rollout if session renewal or data continuity is uncertain.
 
