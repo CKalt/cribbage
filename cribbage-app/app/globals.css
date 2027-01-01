@@ -139,7 +139,7 @@
 
 /* Landing pulse when card arrives in played pile */
 @keyframes cardLand {
-  0% { transform: scale(1.4); opacity: 0.7; }
+  0% { transform: scale(1.12); opacity: 0.7; }
   50% { transform: scale(1.1); opacity: 1; }
   100% { transform: scale(1); opacity: 1; }
 }
@@ -597,11 +597,35 @@
   }
 }
 
-/* Standard cut faces keep their original dimensions outside enlarged tables. */
+/* Fallback for deck demos outside a sized table. */
 .cut-face { width: 80px; height: 112px; }
-.cut-face[data-comparison] { width: 64px; height: 90px; }
+.cut-face:where([data-comparison]) { width: 64px; height: 90px; }
 
-/* Only the playing table and the independent preview opt into larger cards. */
+/* Hands and cut reveals grow by 20 × 28 CSS pixels at the default text size. */
+[data-card-size="standard"] {
+  --card-w: 2.5rem;
+  --card-h: 3.5rem;
+  --card-font: 1.125rem;
+  --played-w: 1.5rem;
+  --played-h: 2.25rem;
+  --played-font: .75rem;
+}
+[data-card-size="plus"] {
+  --card-w: 3.75rem;
+  --card-h: 5.25rem;
+  --card-font: 1.75rem;
+  --played-w: 2rem;
+  --played-h: 3.25rem;
+  --played-font: 1.125rem;
+}
+[data-card-size="medium"] {
+  --card-w: 5rem;
+  --card-h: 7rem;
+  --card-font: 2.25rem;
+  --played-w: 3rem;
+  --played-h: 4.5rem;
+  --played-font: 1.5rem;
+}
 [data-card-size="large"] {
   --card-w: 6.25rem;
   --card-h: 8.75rem;
@@ -618,7 +642,7 @@
   --played-h: 7rem;
   --played-font: 2.25rem;
 }
-:is([data-card-size="large"], [data-card-size="xl"]) {
+[data-card-size] {
   --card-gap: .5rem;
   .hand-card, .played-card {
     box-sizing: border-box;
@@ -662,11 +686,28 @@
     flex-wrap: wrap;
     gap: 1.25rem var(--card-gap);
   }
-  .hand-row > *, .play-row > * { margin-left: 0; }
   .play-row { min-height: calc(var(--played-h) + 3px); }
-  .peg-hint { display: none; }
 }
 /* A wrapped hand occupies its own line. Keep the pile outside the card grid. */
+/* Break at the combined width of the cards and the half-rem gaps. */
+@container hand (width < 17.5rem) {
+  [data-card-size="standard"] .hand-stack:has(.hand-row > :nth-child(6)) { width: 100%; --wrap: 3; }
+}
+@container hand (width < 11.5rem) {
+  [data-card-size="standard"] .hand-stack:has(.hand-row > :nth-child(4):last-child) { width: 100%; --wrap: 2; }
+}
+@container hand (width < 25rem) {
+  [data-card-size="plus"] .hand-stack:has(.hand-row > :nth-child(6)) { width: 100%; --wrap: 3; }
+}
+@container hand (width < 16.5rem) {
+  [data-card-size="plus"] .hand-stack:has(.hand-row > :nth-child(4):last-child) { width: 100%; --wrap: 2; }
+}
+@container hand (width < 32.5rem) {
+  [data-card-size="medium"] .hand-stack:has(.hand-row > :nth-child(6)) { width: 100%; --wrap: 3; }
+}
+@container hand (width < 21.5rem) {
+  [data-card-size="medium"] .hand-stack:has(.hand-row > :nth-child(4):last-child) { width: 100%; --wrap: 2; }
+}
 @container hand (width < 40rem) {
   [data-card-size="large"] .hand-stack:has(.hand-row > :nth-child(6)) { width: 100%; --wrap: 3; }
 }

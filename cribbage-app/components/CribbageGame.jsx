@@ -2840,7 +2840,8 @@ export default function CribbageGame({ onLogout }) {
     playerPlayHand, computerPlayHand, gameLog, debugLog, user, accountFetch
   ]);
 
-  const busySizing = !!flyingCard || gameState === 'dealing' ||
+  const cutting = gameState === 'cutting' && !!playerCutCard && !cutResultReady;
+  const busySizing = !!flyingCard || !!pendingCutCard || cutting || gameState === 'dealing' ||
     discardingCards.length > 0 || cribRevealPhase === 'revealing';
   const preference = useCardSize(busySizing, guest);
   const reviewKey = guest ? 'crib:guest:review' : 'crib-settings-reviewed:' + (user?.attributes?.sub || user?.username);
@@ -2881,7 +2882,7 @@ export default function CribbageGame({ onLogout }) {
   return (
     <CardBackContext.Provider value={cardBack}>
     <>
-    <div data-card-size={preference.size === 'standard' ? undefined : preference.size} className="game-table min-h-screen bg-green-900 p-4">
+    <div data-card-size={preference.size} className="game-table min-h-screen bg-green-900 p-4">
       {showSizes && <CardSizeDialog preference={preference} busy={busySizing}
         review={reviewSettings} penalty={mugginsPenalty} savePenalty={saveMugginsPreference}
         close={() => {
@@ -3557,7 +3558,7 @@ export default function CribbageGame({ onLogout }) {
                       })()}
                       <div className="hand-stack grid">
                         {/* Hand cards - always rendered to maintain container size; invisible during crib reveal */}
-                        <div ref={computerHandRef} className={`hand-row col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1 ${showCribHere ? 'invisible' : ''}`}>
+                        <div ref={computerHandRef} className={`hand-row col-start-1 row-start-1 flex justify-center ${showCribHere ? 'invisible' : ''}`}>
                           {(gameState === 'dealing' ? computerHand :
                             gameState === 'counting' || gameState === 'gameOver' ? computerHand :
                             gameState === 'play' ? computerPlayHand :
@@ -3578,7 +3579,7 @@ export default function CribbageGame({ onLogout }) {
                         </div>
                         {/* Crib cards - same grid cell so cell expands to fit both */}
                         {showCribHere && (
-                          <div ref={cribDisplayRef} className="hand-row col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1">
+                          <div ref={cribDisplayRef} className="hand-row col-start-1 row-start-1 flex justify-center">
                             {crib.map((card, idx) => (
                               <div key={idx} style={{ marginTop: idx % 2 === 1 ? '4px' : '0', visibility: cribRevealPhase === 'revealing' && idx >= cribRevealedCards.length ? 'hidden' : undefined }}>
                                 <PlayingCard card={card} highlighted={cribHighlighted} />
@@ -3600,7 +3601,7 @@ export default function CribbageGame({ onLogout }) {
                       {/* Computer's played cards */}
                       <div className="mb-3">
                         <div className="text-xs mb-1">Computer&apos;s plays:</div>
-                        <div ref={computerPlayAreaRef} className="play-row flex flex-wrap justify-center [&>*:not(:first-child)]:-ml-2 min-h-[40px]">
+                        <div ref={computerPlayAreaRef} className="play-row flex flex-wrap justify-center min-h-[40px]">
                           {computerPlayedCards.map((card, idx) => (
                             <div key={idx} className={idx === landingCardIndex && landingIsComputer ? 'animate-[cardLand_0.3s_ease-out]' : ''} style={{ marginTop: idx % 2 === 1 ? '3px' : '0' }}>
                               <PlayedCard card={card} />
@@ -3616,7 +3617,7 @@ export default function CribbageGame({ onLogout }) {
                       {/* Player's played cards */}
                       <div>
                         <div className="text-xs mb-1">Your plays:</div>
-                        <div ref={playerPlayAreaRef} className="play-row flex flex-wrap justify-center [&>*:not(:first-child)]:-ml-2 min-h-[40px]">
+                        <div ref={playerPlayAreaRef} className="play-row flex flex-wrap justify-center min-h-[40px]">
                           {playerPlayedCards.map((card, idx) => (
                             <div
                               key={idx}
@@ -3680,9 +3681,9 @@ export default function CribbageGame({ onLogout }) {
                     </div>
                     <div className="hand-region flex flex-wrap items-center justify-center gap-2 sm:gap-4">
                       <div className="hand-stack grid">
-                        {gameState === 'play' && peggingSelectedCard && preference.size !== 'standard' &&
+                        {gameState === 'play' && peggingSelectedCard &&
                           <div className="col-start-1 row-start-2 text-center text-sm text-cyan-200 w-0 min-w-full">Tap again to play, or tap another card</div>}
-                        <div ref={playerHandContainerRef} className={`hand-row col-start-1 row-start-1 flex justify-center overflow-visible [&>*:not(:first-child)]:-ml-1 ${showCribHere ? 'invisible' : ''}`}>
+                        <div ref={playerHandContainerRef} className={`hand-row col-start-1 row-start-1 flex justify-center overflow-visible ${showCribHere ? 'invisible' : ''}`}>
                           {(gameState === 'dealing' ? playerHand :
                             gameState === 'cribSelect' ? playerHand :
                             gameState === 'play' ? playerPlayHand :
@@ -3701,12 +3702,6 @@ export default function CribbageGame({ onLogout }) {
                               ...(isFlyingToPlay ? { visibility: 'hidden' } : {}),
                               ...(isDealHidden ? { visibility: 'hidden' } : {})
                             }}>
-                              {gameState === 'play' && peggingSelectedCard &&
-                               peggingSelectedCard.rank === card.rank && peggingSelectedCard.suit === card.suit && (
-                                <div className="peg-hint absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap bg-gray-900 text-cyan-300 text-xs px-2 py-1 rounded shadow-lg border border-cyan-400/30 z-10 pointer-events-none">
-                                  Tap again to play, or tap another card
-                                </div>
-                              )}
                               <PlayingCard
                                 card={card}
                                 faceDown={isDealFaceDown}
@@ -3746,7 +3741,7 @@ export default function CribbageGame({ onLogout }) {
                         </div>
                         {/* Crib cards - same grid cell so cell expands to fit both */}
                         {showCribHere && (
-                          <div ref={cribDisplayRef} className="hand-row col-start-1 row-start-1 flex justify-center [&>*:not(:first-child)]:-ml-1">
+                          <div ref={cribDisplayRef} className="hand-row col-start-1 row-start-1 flex justify-center">
                             {crib.map((card, idx) => (
                               <div key={idx} style={{ marginTop: idx % 2 === 1 ? '4px' : '0', visibility: cribRevealPhase === 'revealing' && idx >= cribRevealedCards.length ? 'hidden' : undefined }}>
                                 <PlayingCard card={card} highlighted={cribHighlighted} />
@@ -4057,7 +4052,6 @@ export default function CribbageGame({ onLogout }) {
       <FlyingCard
         key={`${flyingCard.card.rank}${flyingCard.card.suit}${flyingCard.faceDown ? '-fd' : ''}${flyingCard.className || ''}`}
         card={flyingCard.card}
-        enlarged={preference.size !== 'standard'}
         target={flyingCard.target}
         landingRef={flyingCard.isComputer === undefined ? cribPileRef : landingRef}
         offset={flyingCard.isComputer === undefined && !flyingCard.target ? cribOffset(cribCardsInPile) : undefined}

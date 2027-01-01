@@ -3,6 +3,15 @@ const { test, expect } = require('@playwright/test');
 const {origin, setupIsolatedGame} = require('./helpers/isolated-game')
 setupIsolatedGame()
 
+const sizes = [
+  ['Standard',40,56,18,24,36],
+  ['Standard Plus',60,84,28,32,52],
+  ['Medium',80,112,36,48,72],
+  ['Large',100,140,44,64,92],
+  ['Extra Large',120,168,52,80,112]
+]
+const names = sizes.map(([name])=>name)
+
 async function resume(page,dealer='player',gameState='cribSelect',hands=0) {
   const cards = ['10','2','3','4','5','10'].map((rank,i)=>({rank,suit:i===5?'♠':'♥',value:+rank}))
   const hand = ['cribSelect','cutting'].includes(gameState)?cards:cards.slice(0,4)
@@ -26,11 +35,15 @@ async function choose(page,name) {
   await page.getByRole('button',{name:'Game menu'}).click()
   await page.getByRole('button',{name:/Card Size/}).click()
   await page.getByLabel(name,{exact:true}).check()
+  const [,width,height]=sizes.find(([label])=>label===name)
+  const preview=page.getByRole('dialog',{name:'Card Size'}).locator('.hand-card').first()
+  await expect(preview).toHaveCSS('width',width+'px')
+  await expect(preview).toHaveCSS('height',height+'px')
   await page.getByText('Apply',{exact:true}).click()
 }
 
 const hand = '[data-card-wrapper] .hand-card'
-for (const [name, width, height] of [['Standard'], ['Large',100,140], ['Extra Large',120,168]]) {
+for (const [name, width, height] of sizes) {
   test(name + ' hands, backs, and selection', async ({page}) => {
     await resume(page)
     const cards = page.locator(hand)
@@ -46,14 +59,12 @@ for (const [name, width, height] of [['Standard'], ['Large',100,140], ['Extra La
         fits:el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth
       })))
       expect(boxes.every(box => box.fits)).toBeTruthy()
-      if (width) {
-        expect(boxes.every(box => box.width === width && box.height === height)).toBeTruthy()
-        const available = await page.locator('.hand-region').last().evaluate(el =>
-          el.clientWidth - parseFloat(getComputedStyle(el).paddingInlineStart) * 2)
-        const columns = available >= 6*width+40 ? 6 : available >= 3*width+16 ? 3 : 2
-        expect(boxes.filter(box => Math.abs(box.top-boxes[0].top)<6)).toHaveLength(columns)
-        await expect(page.locator('.hand-row img').first().locator('..')).toHaveCSS('width',width+'px')
-      }
+      expect(boxes.every(box => box.width === width && box.height === height)).toBeTruthy()
+      const available = await page.locator('.hand-region').last().evaluate(el =>
+        el.clientWidth - parseFloat(getComputedStyle(el).paddingInlineStart) * 2)
+      const columns = available >= 6*width+40 ? 6 : available >= 3*width+16 ? 3 : 2
+      expect(boxes.filter(box => Math.abs(box.top-boxes[0].top)<6)).toHaveLength(columns)
+      await expect(page.locator('.hand-row img').first().locator('..')).toHaveCSS('width',width+'px')
     }
     await cards.last().click()
     await expect(page.locator('.game-actions')).toBeVisible()
@@ -63,7 +74,7 @@ for (const [name, width, height] of [['Standard'], ['Large',100,140], ['Extra La
     await page.getByText('Cancel',{exact:true}).click()
     await expect(page.locator(hand+'.ring-cyan-400')).toHaveCount(2)
     await resume(page,'computer')
-    if (width) await expect(cards.first()).toHaveCSS('width',width+'px')
+    await expect(cards.first()).toHaveCSS('width',width+'px')
     await choose(page,'Standard')
     await expect(cards.first()).toHaveCSS('font-size','18px')
   })
@@ -91,7 +102,7 @@ test('rotation during pegging lands once', async ({page}) => {
   await expect(page.getByText('Count: 10',{exact:true})).toBeVisible()
 })
 
-for (const [dealer,size] of [['player','Large'],['computer','Large'],['computer','Extra Large'],['player','Standard']]) {
+for (const [dealer,size] of [['player','Large'],['computer','Large'],['computer','Extra Large'],['player','Standard'],['player','Standard Plus'],['computer','Medium']]) {
   test(size+' '+dealer+' deal and counts', async ({page}) => {
     await page.setViewportSize({width:320,height:568})
     await resume(page,dealer,'cutting')
@@ -132,7 +143,7 @@ for (const [dealer,size] of [['player','Large'],['computer','Large'],['computer'
     for (const count of [0,1,2]) {
       await resume(page,dealer,'counting',count)
       const card = page.locator('.hand-row:visible .hand-card').first()
-      await expect(card).toHaveCSS('font-size',{'Standard':'18px','Large':'44px','Extra Large':'52px'}[size])
+      await expect(card).toHaveCSS('font-size',sizes.find(([name])=>name===size)[3]+'px')
     }
   })
 }
@@ -198,7 +209,7 @@ test('first choice explains the menu and persists after reload', async ({page}) 
   await expect(dialog).toHaveCount(0)
 })
 
-for (const size of ['Standard', 'Large', 'Extra Large']) {
+for (const size of names) {
   for (const mode of ['first','wrapped','desktop']) {
     test(size + ' ' + mode + ' pegging flights match both played cards', async ({page}) => {
       const wrapped = mode === 'wrapped'
@@ -238,7 +249,7 @@ for (const size of ['Standard', 'Large', 'Extra Large']) {
   }
 }
 
-for (const size of ['Standard', 'Large', 'Extra Large']) {
+for (const size of names) {
   test(size + ' crib reveal lands in all four slots', async ({page}) => {
     await page.setViewportSize({width:390,height:844})
     await resume(page,'computer','counting',1)
@@ -291,7 +302,7 @@ test('returning players review saved settings once per version and user', async 
   await expect(dialog).toBeVisible()
 })
 
-for (const [name,width,height,font] of [['Standard'],['Large',100,140,44],['Extra Large',120,168,52]]) {
+for (const [name,width,height,font] of sizes) {
   test(name+' dealer comparison and starter hand use the selected size', async ({page}) => {
     await page.setViewportSize({width:320,height:568})
     await resume(page,'computer','cutting')
@@ -299,9 +310,9 @@ for (const [name,width,height,font] of [['Standard'],['Large',100,140,44],['Extr
     const cuts = page.locator('.dealer-cuts .cut-face')
     await expect(cuts).toHaveCount(2)
     for (const cut of await cuts.all()) {
-      await expect(cut).toHaveCSS('width',(width || 64)+'px')
-      await expect(cut).toHaveCSS('height',(height || 90)+'px')
-      await expect(cut.locator('div > div').last()).toHaveCSS('font-size',(font || 20)+'px')
+      await expect(cut).toHaveCSS('width',width+'px')
+      await expect(cut).toHaveCSS('height',height+'px')
+      await expect(cut.locator('div > div').last()).toHaveCSS('font-size',font+'px')
     }
     await resume(page,'computer','cutForStarter')
     const faces = page.locator('.hand-row .hand-card')
@@ -313,12 +324,14 @@ for (const [name,width,height,font] of [['Standard'],['Large',100,140,44],['Extr
         fits:el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight,
         font:getComputedStyle(el).fontSize
       })))
-      expect(boxes.every(box=>box.fits && box.font===(font||18)+'px')).toBe(true)
-      if (width) {
-        expect(boxes.every(box=>box.width===width && box.height===height)).toBe(true)
-        if (w<=390) expect(boxes.filter(box=>box.top===boxes[0].top)).toHaveLength(2)
-        if (w===844) expect(new Set(boxes.map(box=>box.top)).size).toBe(1)
-      }
+      expect(boxes.every(box=>box.fits && box.font===font+'px')).toBe(true)
+      expect(boxes.every(box=>box.width===width && box.height===height)).toBe(true)
+      const available = await faces.first().evaluate(el=> {
+        const region=el.closest('.hand-region')
+        return region.clientWidth - 2*parseFloat(getComputedStyle(region).paddingInlineStart)
+      })
+      expect(boxes.filter(box=>box.top===boxes[0].top)).toHaveLength(available>=4*width+24?4:2)
+      if (w===844) expect(new Set(boxes.map(box=>box.top)).size).toBe(1)
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(w)
     }
     await choose(page,name==='Large'?'Extra Large':'Large')
@@ -326,27 +339,29 @@ for (const [name,width,height,font] of [['Standard'],['Large',100,140,44],['Extr
   })
 }
 
-for (const style of ['classic','angled','side-edge','isometric','book-open']) {
-  test('152: Extra Large starter reveal and final card, '+style,async ({page})=>{
-    await page.setViewportSize({width:390,height:844})
-    await page.addInitScript(style=>localStorage.setItem('cribbage-deckcut-style',style),style)
-    await resume(page,'computer','cutForStarter')
-    await choose(page,'Extra Large')
-    await page.locator('.cursor-pointer').filter({hasText:'TAP TO CUT'}).last().click()
-    const reveal = page.locator('.cut-face')
-    await expect(reveal).toHaveCSS('width','120px')
-    await expect(reveal).toHaveCSS('height','168px')
-    await expect(reveal.locator('div > div').last()).toHaveCSS('font-size','52px')
-    await expect.poll(async()=> {
-      const box=await reveal.boundingBox()
-      return box && Math.abs(box.x+box.width/2-195)<2 && Math.abs(box.height-168)<1
-    },{intervals:[50,100],timeout:2000}).toBe(true)
-    const starter = page.getByText('Cut Card:',{exact:true}).locator('..').locator('.hand-card')
-    await expect(starter).toHaveCSS('width','120px')
-    await expect(starter).toHaveCSS('height','168px')
-    const box = await starter.boundingBox()
-    expect(Math.abs(box.x + box.width / 2 - 195)).toBeLessThan(2)
-  })
+for (const [name,width,height,font] of sizes) {
+  for (const style of ['classic','angled','side-edge','isometric','book-open']) {
+    test('152: '+name+' starter reveal and final card, '+style,async ({page})=>{
+      await page.setViewportSize({width:390,height:844})
+      await page.addInitScript(style=>localStorage.setItem('cribbage-deckcut-style',style),style)
+      await resume(page,'computer','cutForStarter')
+      await choose(page,name)
+      await page.locator('.cursor-pointer').filter({hasText:'TAP TO CUT'}).last().click()
+      const reveal = page.locator('.cut-face')
+      await expect(reveal).toHaveCSS('width',width+'px')
+      await expect(reveal).toHaveCSS('height',height+'px')
+      await expect(reveal.locator('div > div').last()).toHaveCSS('font-size',font+'px')
+      await expect.poll(async()=> {
+        const box=await reveal.boundingBox()
+        return box && Math.abs(box.x+box.width/2-195)<2 && Math.abs(box.height-height)<1
+      },{intervals:[50,100],timeout:2000}).toBe(true)
+      const starter = page.getByText('Cut Card:',{exact:true}).locator('..').locator('.hand-card')
+      await expect(starter).toHaveCSS('width',width+'px')
+      await expect(starter).toHaveCSS('height',height+'px')
+      const box = await starter.boundingBox()
+      expect(Math.abs(box.x + box.width / 2 - 195)).toBeLessThan(2)
+    })
+  }
 }
 
 test('152: computer cut uses the saved Large size', async ({page}) => {
@@ -365,7 +380,7 @@ test('153/154: counting stacks and centers the starter suit below its rank at ev
   await page.setViewportSize({width:390,height:844})
   await resume(page,'computer','counting')
   const starter = page.getByText('Cut Card:',{exact:true}).locator('..').locator('.hand-card')
-  for (const size of ['Standard','Large','Extra Large']) {
+  for (const size of names) {
     await choose(page,size)
     const [card,rank,suit] = await starter.evaluate(el =>
       [el,...el.children].map(node => node.getBoundingClientRect().toJSON()))
@@ -400,4 +415,50 @@ test('Harvest preview shows the full cream margin above the counting controls', 
   await expect(preview.getByText(/In the style of Thomas Hart Benton/)).toBeVisible()
   await close.click()
   await expect(close).toHaveCount(0)
+})
+
+for (const phase of ['cribSelect','play','counting']) {
+  test('switching sizes keeps both hands separated during '+phase, async ({page})=>{
+    await page.setViewportSize({width:320,height:568})
+    if (phase==='play') {
+      const prior=['A','6','7'].map(rank=>({rank,suit:'♠',value:Number(rank)||1}))
+      page.extra={playerPlayedCards:prior,computerPlayedCards:prior.map(c=>({...c,suit:'♦'}))}
+    }
+    await resume(page,'computer',phase)
+    if (phase!=='counting') await page.locator(hand).first().click()
+    for (const [name,w,h,,pw,ph] of [...sizes,sizes[0],sizes[2],sizes[0]]) {
+      await choose(page,name)
+      const rows=await page.locator('.hand-row:visible, .play-row:visible').evaluateAll(rows=>rows.map(row=>({
+        played:row.classList.contains('play-row'),
+        cards:Array.from(row.querySelectorAll('.hand-card,.played-card'),el=>el.getBoundingClientRect().toJSON())
+      })))
+      expect(rows.length).toBe(phase==='play'?4:2)
+      for (const {played,cards} of rows) {
+        expect(cards.length).toBeGreaterThan(1)
+        for (const [i,card] of cards.entries()) {
+          expect([card.width,card.height],name).toEqual(played?[pw,ph]:[w,h])
+          for (const other of cards.slice(i+1)) {
+            const gap=Math.max(other.left-card.right,card.left-other.right,other.top-card.bottom,card.top-other.bottom)
+            expect(gap,name+' card clearance').toBeGreaterThanOrEqual(8)
+          }
+        }
+      }
+      if (phase!=='counting') await expect(page.locator(hand).first()).toHaveClass(/ring-cyan/)
+    }
+  })
+}
+
+test('a size change during the deal waits for the last card', async ({page})=>{
+  await page.setViewportSize({width:390,height:844})
+  await resume(page,'computer','cutting')
+  await choose(page,'Extra Large')
+  await page.getByText(/Deal the Cards|Let Computer Deal/).click()
+  await page.locator(hand).first().waitFor({state:'attached'})
+  await choose(page,'Standard Plus')
+  await expect(page.getByText('Size changes after animation')).toBeVisible()
+  await expect(page.locator(hand).first()).toHaveCSS('width','120px')
+  await expect(page.getByText('Select 2 more cards',{exact:true})).toBeVisible({timeout:10000})
+  await expect(page.locator(hand)).toHaveCount(6)
+  await expect(page.locator(hand).first()).toHaveCSS('width','60px')
+  await expect(page.getByText('Size changes after animation')).toHaveCount(0)
 })

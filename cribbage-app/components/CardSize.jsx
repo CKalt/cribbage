@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import PlayingCard from './PlayingCard';
 
-const sizes = { standard: 'Standard', large: 'Large', xl: 'Extra Large' };
+const sizes = { standard: 'Standard', plus: 'Standard Plus', medium: 'Medium', large: 'Large', xl: 'Extra Large' };
 
 
 export function useCardSize(busy, guest = false) {
@@ -83,7 +83,7 @@ export default function CardSizeDialog({ preference, busy, close, review, penalt
       <fieldset>
         <legend className="text-xl font-bold">{firstVisit ? 'Choose your card size' : 'Card Size'}</legend>
         {Object.entries(sizes).map(([value, label]) => (
-          <label key={value} className="flex items-center gap-3 py-3 cursor-pointer">
+          <label key={value} className="flex items-center gap-3 py-2 cursor-pointer">
             <input type="radio" name="card-size" checked={choice === value}
               onChange={() => setChoice(value)} className="size-5 accent-emerald-500" />
             {label}

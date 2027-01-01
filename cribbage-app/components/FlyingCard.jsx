@@ -15,7 +15,7 @@ import { useCardBack } from './CardBackContext';
  * @param {function} onComplete - Called when animation finishes
  * @param {boolean} faceDown - Show card back instead of face
  */
-export default function FlyingCard({ card, enlarged, landingRef, startRect, target, offset, onComplete, faceDown = false, className = 'flying-card' }) {
+export default function FlyingCard({ card, landingRef, startRect, target, offset, onComplete, faceDown = false, className = 'flying-card' }) {
   const ref = useRef(null);
   const completedRef = useRef(false);
   const cardBack = useCardBack();
@@ -102,10 +102,10 @@ export default function FlyingCard({ card, enlarged, landingRef, startRect, targ
           )}
         </div>
       ) : (
-        <div className={`bg-white rounded p-2 text-xl font-bold w-full h-full flex items-center justify-center ${
+        <div className={`bg-white rounded font-bold w-full h-full flex items-center justify-center ${
           isRed ? 'text-red-600' : 'text-black'
         }`}>
-          {enlarged ? <span className="text-center leading-tight" style={{ fontSize: h * 0.31 }}>{card.rank}<br />{card.suit}</span> : <>{card.rank}{card.suit}</>}
+          <span className="text-center leading-tight" style={{ fontSize: h * 0.31 }}>{card.rank}<br />{card.suit}</span>
         </div>
       )}
     </div>
