@@ -123,7 +123,7 @@ test('old polling tabs stay open while new clients receive the release', async (
   expect(old.ok()).toBe(true)
   expect((await old.json()).version).toBeFalsy()
   const current = await request.get('/api/version?client=test')
-  expect((await current.json()).version).toBe('v0.3.0-b239-20261231')
+  expect((await current.json()).version).toBe('v0.3.0-b240-20270101')
 })
 
 test('both modes stop mistakes after a catch and resume in a fresh game', () => {

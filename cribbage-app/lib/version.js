@@ -1,10 +1,10 @@
 // Single source of truth for app version
-export const APP_VERSION = 'v0.3.0-b239-20261231';
+export const APP_VERSION = 'v0.3.0-b240-20270101';
 export const RELEASE_NOTE = `Thank you for playing Cribbage! 🎴
 
-Your selected card size now applies to the hand shown while cutting, the revealed starter and both dealer cuts.
+Harvest now shows its full cream border without the extra white strip at the bottom.
 
-The starter shows the suit below the rank, just like the cards in your hand.
+Tap a card back to see the artwork without the game showing through.
 
 Happy playing!`;
 
