@@ -13,8 +13,8 @@ const MESSAGES = [
   {
     id: 'shawn-expert-upgrade-notice',
     recipients: ['shawnbourne@sympatico.ca', 'chris@chrisk.com'],
-    title: 'Expert Mode Just Got Tougher!',
-    body: `Hi Shawn! Quick heads-up about an important change to Expert Mode.\n\nWe discovered that the Expert AI had a flaw that was actually making it WEAKER, not stronger. It was deliberately overcounting its hand about 15% of the time as a "bluff" — but if you were catching those with muggins calls, you were getting free points every time! That means the computer was essentially handing you points.\n\nWe've fixed this. The Expert AI now always counts its hand accurately — no more free muggins points. This means Expert Mode is now genuinely harder, and you may notice your win percentage drops a bit as a result.\n\nDon't worry — your past wins absolutely count! But from here on, every point the Expert claims will be the real deal. We think you're up for the challenge.\n\nMore Expert improvements are on the way. Game on!`,
+    title: 'How Muggins works on an undercount',
+    body: `Hi Shawn! We fixed how Muggins scores a computer undercount in Normal Mode.\n\nIf the computer claims 3 points for a 5-point hand, call Muggins before accepting. The computer keeps the 3 it claimed and you earn the 2 it missed.\n\nOnce you catch a counting mistake, the computer counts accurately for the rest of that game. This applies in both Normal and Expert modes.`,
   },
 ];
 
