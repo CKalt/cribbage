@@ -1,26 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 
 export default function GlobalError({ error, reset }) {
-  const [errorInfo, setErrorInfo] = useState(null);
+  const errorInfo = {
+    message: error?.message || 'Unknown error',
+    stack: error?.stack?.split('\n').slice(0, 5).join('\n') || '',
+  };
 
   useEffect(() => {
-    const info = {
-      message: error?.message || 'Unknown error',
-      name: error?.name || 'Error',
-      stack: error?.stack?.split('\n').slice(0, 5).join('\n') || '',
-      url: typeof window !== 'undefined' ? window.location.href : '',
-      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
-      timestamp: new Date().toISOString(),
-      isGlobal: true,
-    };
-    setErrorInfo(info);
-
     fetch('/api/client-error', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(info),
+      body: JSON.stringify({ isGlobal: true }),
     }).catch(() => {});
   }, [error]);
 
@@ -33,7 +25,6 @@ export default function GlobalError({ error, reset }) {
         }
       });
       document.cookie = 'token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
-      sessionStorage.clear();
     } catch (e) {}
     window.location.href = '/login?_cb=' + Date.now();
   };
@@ -53,8 +44,9 @@ export default function GlobalError({ error, reset }) {
               Something went wrong
             </h2>
             <p style={{ color: '#86efac', marginBottom: '1.5rem' }}>
-              This usually happens after an update. Please log in again.
+              Try returning to the game or signing in again.
             </p>
+            <button onClick={() => window.location.assign('/')} className="block underline mb-4">Return to game</button>
             <button
               onClick={handleGoToLogin}
               style={{

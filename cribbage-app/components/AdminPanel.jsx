@@ -1,5 +1,7 @@
 'use client';
 
+import { useAuth } from '@/contexts/AuthContext';
+
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { getAllCardBacks } from '@/lib/cardBacks';
@@ -11,6 +13,7 @@ import CuttingSampler from './CuttingSampler';
  * Only accessible to chris@chrisk.com
  */
 export default function AdminPanel({ isOpen, onClose, userEmail }) {
+  const { accountFetch } = useAuth();
   const [activeTab, setActiveTab] = useState('stats');
   const [stats, setStats] = useState([]);
   const [reports, setReports] = useState([]);
@@ -37,7 +40,7 @@ export default function AdminPanel({ isOpen, onClose, userEmail }) {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(`/api/admin/stats?email=${encodeURIComponent(userEmail)}`);
+      const response = await accountFetch(`/api/admin/stats`);
       const data = await response.json();
       if (data.success) {
         setStats(data.stats);
@@ -55,7 +58,7 @@ export default function AdminPanel({ isOpen, onClose, userEmail }) {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(`/api/admin/bug-reports?email=${encodeURIComponent(userEmail)}`);
+      const response = await accountFetch(`/api/admin/bug-reports`);
       const data = await response.json();
       if (data.success) {
         setReports(data.reports);
@@ -72,7 +75,7 @@ export default function AdminPanel({ isOpen, onClose, userEmail }) {
   const fetchDisabledCardBacks = async () => {
     setCardBacksLoading(true);
     try {
-      const response = await fetch(`/api/admin/card-backs?email=${encodeURIComponent(userEmail)}`);
+      const response = await accountFetch(`/api/admin/card-backs`);
       const data = await response.json();
       if (data.success) {
         setDisabledCardBacks(data.disabledIds || []);
@@ -86,7 +89,7 @@ export default function AdminPanel({ isOpen, onClose, userEmail }) {
 
   const toggleCardBack = async (cardBackId, currentlyDisabled) => {
     try {
-      const response = await fetch('/api/admin/card-backs', {
+      const response = await accountFetch('/api/admin/card-backs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

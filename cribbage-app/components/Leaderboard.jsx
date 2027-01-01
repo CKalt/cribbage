@@ -1,5 +1,7 @@
 'use client';
 
+import { useAuth } from '@/contexts/AuthContext';
+
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 
@@ -8,6 +10,7 @@ import { Button } from '@/components/ui/button';
  * Accessible to any logged-in user
  */
 export default function Leaderboard({ isOpen, onClose }) {
+  const { accountFetch } = useAuth();
   const [stats, setStats] = useState([]);
   const [expertStats, setExpertStats] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -34,7 +37,7 @@ export default function Leaderboard({ isOpen, onClose }) {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch('/api/leaderboard');
+      const response = await accountFetch('/api/leaderboard');
       const data = await response.json();
       if (data.success) {
         setStats(data.stats);

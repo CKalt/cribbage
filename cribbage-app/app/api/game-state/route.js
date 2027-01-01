@@ -1,5 +1,5 @@
+import { verifiedAccount, denied } from '@/lib/account';
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -7,31 +7,6 @@ import {
   createGameSessionRow,
   GAME_SESSIONS_COLS
 } from '@/lib/game-schema';
-
-/**
- * Decode JWT token to extract user ID (sub claim)
- * Note: This is a simple decode, not a full verification.
- * The token is already verified by Cognito on the client side.
- */
-function getUserIdFromToken(token) {
-  if (!token) return null;
-
-  try {
-    // JWT format: header.payload.signature
-    const parts = token.split('.');
-    if (parts.length !== 3) return null;
-
-    // Decode the payload (base64url)
-    const payload = JSON.parse(
-      Buffer.from(parts[1], 'base64url').toString('utf8')
-    );
-
-    return payload.sub || null;
-  } catch (error) {
-    console.error('Error decoding token:', error);
-    return null;
-  }
-}
 
 /**
  * Get the file path for a user's dml-ast data file
@@ -83,18 +58,11 @@ function writeUserData(userId, data) {
  * GET /api/game-state
  * Returns the current saved game state for the authenticated user
  */
-export async function GET() {
+export async function GET(request) {
   try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get('token')?.value;
-    const userId = getUserIdFromToken(token);
+    const userId = (await verifiedAccount(request))?.userId;
 
-    if (!userId) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
+    if (!userId) return denied();
 
     const userData = readUserData(userId);
     const gameSessionsData = userData.game_sessions?.data || [];
@@ -173,16 +141,9 @@ function getStatsForUser(userData, userId) {
  */
 export async function POST(request) {
   try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get('token')?.value;
-    const userId = getUserIdFromToken(token);
+    const userId = (await verifiedAccount(request))?.userId;
 
-    if (!userId) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
+    if (!userId) return denied();
 
     const body = await request.json();
     const { gameState, version, action } = body;

@@ -1,5 +1,7 @@
 'use client';
 
+import { useAuth } from '@/contexts/AuthContext';
+
 // Debug Panel Component with Bug Reporting
 
 import { useState, useEffect, useRef } from 'react';
@@ -21,6 +23,7 @@ export default function DebugPanel({
   onBugModalClose = () => {},
   userEmail = 'unknown',
 }) {
+  const { accountFetch } = useAuth();
   const [showBugModal, setShowBugModal] = useState(false);
   const fileInputRef = useRef(null);
 
@@ -81,7 +84,7 @@ export default function DebugPanel({
       // Use the already-read base64 preview data (avoids iOS stale File reference error)
       const screenshotData = screenshotPreview || null;
 
-      const response = await fetch('/api/bug-report', {
+      const response = await accountFetch('/api/bug-report', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

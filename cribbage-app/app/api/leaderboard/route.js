@@ -1,9 +1,11 @@
+import { verifiedAccount, denied } from '@/lib/account';
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
-export async function GET() {
+export async function GET(request) {
   try {
+    if (!await verifiedAccount(request)) return denied();
     // Read all user data files
     const dataDir = path.join(process.cwd(), 'data');
     const stats = [];

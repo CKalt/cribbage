@@ -1,8 +1,8 @@
+import { requireAdmin } from '@/lib/account';
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
-const ADMIN_EMAIL = 'chris@chrisk.com';
 const CONFIG_FILE = path.join(process.cwd(), 'data', 'disabled-card-backs.json');
 
 function getDisabledIds() {
@@ -25,34 +25,16 @@ function saveDisabledIds(ids) {
 }
 
 // GET — return list of disabled card back IDs (public, no auth needed)
-export async function GET(request) {
-  const { searchParams } = new URL(request.url);
-  const adminEmail = searchParams.get('email');
-
-  const disabledIds = getDisabledIds();
-
-  // If admin is requesting, return the full list
-  if (adminEmail === ADMIN_EMAIL) {
-    return NextResponse.json({ success: true, disabledIds });
-  }
-
-  // Public access: just return the disabled IDs (for filtering at game start)
-  return NextResponse.json({ disabledIds });
+export async function GET() {
+  return NextResponse.json({ success: true, disabledIds: getDisabledIds() });
 }
 
 // POST — toggle a card back's disabled status (admin only)
 export async function POST(request) {
   try {
-    const body = await request.json();
-    const { email, cardBackId, disabled } = body;
-
-    if (email !== ADMIN_EMAIL) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 403 }
-      );
-    }
-
+    const rejection = await requireAdmin(request);
+    if (rejection) return rejection;
+    const { cardBackId, disabled } = await request.json();
     const disabledIds = getDisabledIds();
 
     if (disabled && !disabledIds.includes(cardBackId)) {

@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import PlayingCard from './PlayingCard';
 
 const sizes = { standard: 'Standard', large: 'Large', xl: 'Extra Large' };
-const key = 'cribbage-card-size';
 
-export function useCardSize(busy) {
-  // The authenticated game mounts only after client session validation.
+
+export function useCardSize(busy, guest = false) {
+  const key = guest ? 'crib:guest:card-size' : 'cribbage-card-size';
   const [size, setSize] = useState(() => {
     try {
       const saved = localStorage.getItem(key);

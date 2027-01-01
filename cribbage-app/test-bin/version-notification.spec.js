@@ -11,18 +11,27 @@ const { test, expect } = require('@playwright/test');
  * 4. localStorage tracking works correctly
  */
 
-const RELEASE_NOTES_SEEN_KEY = 'cribbage_release_notes_seen';
+const { setupIsolatedGame } = require('./helpers/isolated-game')
+const { APP_VERSION } = require('../lib/version')
+setupIsolatedGame()
+test.beforeEach(async ({page}) => {
+  await page.addInitScript(version => {
+    localStorage.setItem('cribbage-card-size', 'standard')
+    localStorage.setItem('crib-settings-reviewed:demo', version)
+  }, APP_VERSION)
+  await page.route('**/api/version?*', route => route.continue())
+})
 
 test.describe('Version API', () => {
   test('should return version and release note', async ({ request }) => {
-    const response = await request.get('/api/version');
+    const response = await request.get('/api/version?client=test');
     expect(response.ok()).toBeTruthy();
 
     const data = await response.json();
     console.log('API Response:', data);
 
     expect(data.version).toBeDefined();
-    expect(data.version).toMatch(/^v\d+\.\d+\.\d+-b\d+$/);
+    expect(data.version).toMatch(/^v\d+\.\d+\.\d+-b\d+-\d{8}$/);
     expect(data.releaseNote).toBeDefined();
     expect(data.releaseNote.length).toBeGreaterThan(0);
   });
@@ -32,7 +41,7 @@ test.describe('Version Notification Modal', () => {
   test.beforeEach(async ({ page }) => {
     // Clear localStorage before each test
     await page.addInitScript(() => {
-      localStorage.clear();
+      localStorage.removeItem('cribbage_release_notes_seen');
     });
   });
 
@@ -65,7 +74,7 @@ test.describe('Version Notification Modal', () => {
 
   test('should NOT show modal after dismissing "What\'s New"', async ({ page }) => {
     // First, get the current version from API
-    const versionResponse = await page.request.get('/api/version');
+    const versionResponse = await page.request.get('/api/version?client=test');
     const { version } = await versionResponse.json();
     console.log('Current version:', version);
 
@@ -113,7 +122,7 @@ test.describe('Version Notification Modal', () => {
   test('should capture version check console output', async ({ page }) => {
     // Clear localStorage
     await page.addInitScript(() => {
-      localStorage.clear();
+      localStorage.removeItem('cribbage_release_notes_seen');
     });
 
     const allLogs = [];
@@ -143,7 +152,7 @@ test.describe('Version Notification Modal', () => {
 
   test('should verify APP_VERSION matches server version', async ({ page }) => {
     // Get server version
-    const versionResponse = await page.request.get('/api/version');
+    const versionResponse = await page.request.get('/api/version?client=test');
     const { version: serverVersion } = await versionResponse.json();
 
     // Get client version by evaluating it in the page
@@ -165,7 +174,7 @@ test.describe('Version Modal Interaction', () => {
   test('clicking "Got It!" should dismiss modal and set localStorage', async ({ page }) => {
     // Clear localStorage
     await page.addInitScript(() => {
-      localStorage.clear();
+      localStorage.removeItem('cribbage_release_notes_seen');
     });
 
     await page.goto('/');
@@ -187,14 +196,14 @@ test.describe('Version Modal Interaction', () => {
 
     console.log('Stored version after dismissing:', storedVersion);
     expect(storedVersion).toBeDefined();
-    expect(storedVersion).toMatch(/^v\d+\.\d+\.\d+-b\d+$/);
+    expect(storedVersion).toMatch(/^v\d+\.\d+\.\d+-b\d+-\d{8}$/);
   });
 
   test('modal should have "Later" and "Upgrade Now" for version mismatch', async ({ page }) => {
     // This test simulates a version mismatch scenario
     // We intercept the API to return a different version
 
-    await page.route('/api/version', async route => {
+    await page.route('**/api/version?*', async route => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -226,7 +235,7 @@ test.describe('Debug: Trace Version Check Flow', () => {
     const events = [];
 
     // Intercept fetch to /api/version
-    await page.route('/api/version', async route => {
+    await page.route('**/api/version?*', async route => {
       events.push({ event: 'API_REQUEST', time: Date.now() });
       await route.continue();
     });
@@ -238,7 +247,7 @@ test.describe('Debug: Trace Version Check Flow', () => {
 
     // Clear localStorage
     await page.addInitScript(() => {
-      localStorage.clear();
+      localStorage.removeItem('cribbage_release_notes_seen');
       console.log('localStorage cleared');
     });
 

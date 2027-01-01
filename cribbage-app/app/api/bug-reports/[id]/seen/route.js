@@ -1,9 +1,12 @@
+import { verifiedAccount, denied } from '@/lib/account';
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
 export async function POST(request, { params }) {
   try {
+    const account = await verifiedAccount(request);
+    if (!account) return denied();
     const { id } = await params;
 
     if (!id) {
@@ -30,6 +33,8 @@ export async function POST(request, { params }) {
       const filepath = path.join(reportsDir, file);
       const report = JSON.parse(fs.readFileSync(filepath, 'utf8'));
       if (report.id === id) {
+        if (report.ownerId ? report.ownerId !== account.userId :
+            !account.email || report.userEmail !== account.email) return denied(403);
         foundFile = { filepath, report };
         break;
       }

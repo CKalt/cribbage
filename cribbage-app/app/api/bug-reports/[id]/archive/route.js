@@ -1,9 +1,12 @@
+import { verifiedAccount, denied } from '@/lib/account';
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
 export async function POST(request, { params }) {
   try {
+    const account = await verifiedAccount(request);
+    if (!account) return denied();
     const { id } = await params;
 
     if (!id) {
@@ -23,11 +26,6 @@ export async function POST(request, { params }) {
       );
     }
 
-    // Create archive directory if it doesn't exist
-    if (!fs.existsSync(archiveDir)) {
-      fs.mkdirSync(archiveDir, { recursive: true });
-    }
-
     // Find the report file by ID
     const files = fs.readdirSync(reportsDir).filter(f => f.endsWith('.json'));
     let foundFile = null;
@@ -36,6 +34,8 @@ export async function POST(request, { params }) {
       const filepath = path.join(reportsDir, file);
       const report = JSON.parse(fs.readFileSync(filepath, 'utf8'));
       if (report.id === id) {
+        if (report.ownerId ? report.ownerId !== account.userId :
+            !account.email || report.userEmail !== account.email) return denied(403);
         foundFile = { filepath, filename: file, report };
         break;
       }
@@ -48,6 +48,7 @@ export async function POST(request, { params }) {
       );
     }
 
+    fs.mkdirSync(archiveDir, { recursive: true });
     // Move the JSON file to archive
     const archivePath = path.join(archiveDir, foundFile.filename);
     fs.renameSync(foundFile.filepath, archivePath);

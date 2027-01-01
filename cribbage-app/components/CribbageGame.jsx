@@ -5,6 +5,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { GuestLinks, GuestInvitation } from './GuestLinks';
+import { readGuestGame, clearGuestGame, guestStorageAvailable, saveGuestGame } from '@/lib/guestGame';
 import { useAuth } from '@/contexts/AuthContext';
 
 // Import game logic from lib/
@@ -56,7 +58,15 @@ function cribOffset(index) {
  */
 export default function CribbageGame({ onLogout }) {
   // Get authenticated user for bug reports
-  const { user } = useAuth();
+  const { user, accountFetch, status } = useAuth();
+  const guest = !user;
+  const prefix = guest ? 'crib:guest:' : '';
+  const [memoryOnly, setMemoryOnly] = useState(() => guest && !guestStorageAvailable());
+  const [resultFailed, setResultFailed] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [guestAction, setGuestAction] = useState(null);
+  const [replaceGuest, setReplaceGuest] = useState(false);
+  const finished = useRef(false);
 
   // Menu state
   const [showMenu, setShowMenu] = useState(false);
@@ -72,11 +82,9 @@ export default function CribbageGame({ onLogout }) {
   const disabledCardBacksRef = useRef([]);
   const [cardBack, setCardBack] = useState(() => pickCardBack(Date.now()));
   const [showCardBackPreview, setShowCardBackPreview] = useState(false);
-  const [deckCutStyle, setDeckCutStyle] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('cribbage-deckcut-style') || 'classic';
-    }
-    return 'classic';
+  const [deckCutStyle] = useState(() => {
+    try { return localStorage.getItem(prefix + 'cribbage-deckcut-style') || 'classic'; }
+    catch { return 'classic'; }
   });
 
   // Fetch disabled card back IDs on mount
@@ -211,7 +219,7 @@ export default function CribbageGame({ onLogout }) {
   const [userStats, setUserStats] = useState({ wins: 0, losses: 0, forfeits: 0 });
   const [userExpertStats, setUserExpertStats] = useState({ wins: 0, losses: 0, forfeits: 0 });
   const [isLoadingGame, setIsLoadingGame] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
+  const pendingSave = useRef(Promise.resolve());
   const lastSavedStateRef = useRef(null);
   const saveTimeoutRef = useRef(null);
 
@@ -220,7 +228,7 @@ export default function CribbageGame({ onLogout }) {
 
   const [mugginsPenalty, setMugginsPenalty] = useState(() => {
     try {
-      const saved = localStorage.getItem('mugginsPreference');
+      const saved = localStorage.getItem(prefix + 'mugginsPreference');
       return ['no-penalty', '2-points'].includes(saved) ? saved : '';
     } catch { return ''; }
   });
@@ -229,53 +237,27 @@ export default function CribbageGame({ onLogout }) {
   const saveMugginsPreference = (choice) => {
     setMugginsPenalty(choice);
     try {
-      if (choice) localStorage.setItem('mugginsPreference', choice);
-      else localStorage.removeItem('mugginsPreference');
+      if (choice) localStorage.setItem(prefix + 'mugginsPreference', choice);
+      else localStorage.removeItem(prefix + 'mugginsPreference');
       setPenaltySessionOnly(false);
     } catch { setPenaltySessionOnly(true); }
   };
 
-  // AI difficulty preference (persists across sessions)
-  const getAiDifficulty = () => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('aiDifficulty') || 'normal';
-    }
-    return 'normal';
-  };
-  const saveAiDifficulty = (d) => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('aiDifficulty', d);
-    }
-  };
-  const [aiDifficulty, setAiDifficulty] = useState('normal');
-
-  // Celebration settings (persists across sessions)
-  const getCelebrationLevel = () => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('celebrationLevel') || 'classic';
-    }
-    return 'classic';
-  };
-  const getMotionLevel = () => {
-    if (typeof window !== 'undefined') {
-      // Check prefers-reduced-motion
-      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 'off';
-      return localStorage.getItem('motionLevel') || 'standard';
-    }
-    return 'standard';
-  };
-  const [celebrationLevel, setCelebrationLevel] = useState('classic');
-  const [motionLevel, setMotionLevel] = useState('standard');
+  function setting(name, fallback) {
+    try { return localStorage.getItem(prefix + name) || fallback; }
+    catch { return fallback; }
+  }
+  function remember(name, value) {
+    try { localStorage.setItem(prefix + name, value); } catch { /* Memory only. */ }
+  }
+  const saveAiDifficulty = d => remember('aiDifficulty', d);
+  const [aiDifficulty, setAiDifficulty] = useState(() => setting('aiDifficulty', 'normal'));
+  const [celebrationLevel, setCelebrationLevel] = useState(() => setting('celebrationLevel', 'classic'));
+  const [motionLevel] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ? 'off' : setting('motionLevel', 'standard'));
   const [celebrationToast, setCelebrationToast] = useState(null); // { phrase, animation }
   const [prevHandScore, setPrevHandScore] = useState(null); // for streak detection
   const [maxDeficit, setMaxDeficit] = useState(0); // for comeback detection
-
-  // Initialize difficulty and celebration settings from localStorage on mount
-  useEffect(() => {
-    setAiDifficulty(getAiDifficulty());
-    setCelebrationLevel(getCelebrationLevel());
-    setMotionLevel(getMotionLevel());
-  }, []);
 
   // Create current state snapshot for saving
   const createCurrentSnapshot = useCallback(() => {
@@ -312,35 +294,42 @@ export default function CribbageGame({ onLogout }) {
     gameLog, debugLog,
   ]);
 
-  // Save game state to server
+  // Animation changes affect guest snapshots only. Keep the account debounce stable.
+  const guestAnimating = guest && !!(flyingCard || pendingCutCard || discardingCards.length);
+  // Save only settled guest states. Never resume a pending animation timer.
   const saveGameState = useCallback(async (snapshot) => {
-    if (isSaving) return;
-
-    try {
-      setIsSaving(true);
-      const response = await fetch('/api/game-state', {
+    if (finished.current || (!guest && status !== 'member')) return;
+    if (guest) {
+      if (snapshot.gameState === 'dealing' || guestAnimating ||
+          (snapshot.gameState === 'cutting' && snapshot.playerCutCard && !snapshot.cutResultReady)) return;
+      if (!saveGuestGame(snapshot)) setMemoryOnly(true);
+      return;
+    }
+    // Serialize saves so an older in-flight snapshot cannot revive a finished game.
+    pendingSave.current = pendingSave.current.then(async () => {
+      if (finished.current) return;
+      const response = await accountFetch('/api/game-state', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          gameState: snapshot,
-          version: APP_VERSION,
-        }),
+        body: JSON.stringify({ gameState: snapshot, version: APP_VERSION }),
       });
-
-      if (response.ok) {
-        lastSavedStateRef.current = snapshot;
-      }
-    } catch (error) {
-      console.error('Failed to save game state:', error);
-    } finally {
-      setIsSaving(false);
-    }
-  }, [isSaving]);
+      if (response.ok) lastSavedStateRef.current = snapshot;
+    }).catch(error => console.error('Failed to save game state:', error));
+    await pendingSave.current;
+  }, [guest, accountFetch, guestAnimating, status]);
 
   // Delete saved game state
   const deleteSavedGame = useCallback(async () => {
+    clearTimeout(saveTimeoutRef.current);
+    if (guest) {
+      clearGuestGame();
+      setSavedGameExists(false);
+      setSavedGameData(null);
+      lastSavedStateRef.current = null;
+      return;
+    }
     try {
-      await fetch('/api/game-state', {
+      await accountFetch('/api/game-state', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'delete' }),
@@ -351,12 +340,16 @@ export default function CribbageGame({ onLogout }) {
     } catch (error) {
       console.error('Failed to delete saved game:', error);
     }
-  }, []);
+  }, [guest, accountFetch]);
 
   // Record game result (win/loss/forfeit)
   const recordGameResult = useCallback(async (result) => {
+    if (finished.current) return false;
+    finished.current = true;
+    if (guest) return true;
     try {
-      const response = await fetch('/api/game-stats', {
+      await pendingSave.current;
+      const response = await accountFetch('/api/game-stats', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ result, difficulty: aiDifficulty }),
@@ -371,16 +364,29 @@ export default function CribbageGame({ onLogout }) {
           setUserExpertStats(data.expertStats);
         }
       }
+      return true;
     } catch (error) {
-      console.error('Failed to record game result:', error);
+      setResultFailed(true);
+      return false;
     }
-  }, [aiDifficulty]);
+  }, [aiDifficulty, guest, accountFetch]);
 
   // Load saved game state on mount
   useEffect(() => {
     const loadSavedGame = async () => {
       try {
-        const response = await fetch('/api/game-state');
+        if (guest) {
+          const game = readGuestGame();
+          if (game) {
+            setSavedGameExists(true);
+            setSavedGameData(game);
+          }
+          return;
+        }
+        if (lastSavedStateRef.current) return;
+        const response = await accountFetch('/api/game-state');
+        if (!response.ok) throw new Error('Could not load your saved game');
+        setLoadFailed(false);
         if (response.ok) {
           const data = await response.json();
           if (data.gameState) {
@@ -395,6 +401,7 @@ export default function CribbageGame({ onLogout }) {
           }
         }
       } catch (error) {
+        setLoadFailed(true);
         console.error('Failed to load saved game:', error);
       } finally {
         setIsLoadingGame(false);
@@ -402,7 +409,7 @@ export default function CribbageGame({ onLogout }) {
     };
 
     loadSavedGame();
-  }, []);
+  }, [guest, accountFetch]);
 
   // Fetch unread bug report count on mount
   useEffect(() => {
@@ -411,7 +418,7 @@ export default function CribbageGame({ onLogout }) {
       if (!email) return;
 
       try {
-        const response = await fetch(`/api/bug-reports?email=${encodeURIComponent(email)}`);
+        const response = await accountFetch('/api/bug-reports');
         if (response.ok) {
           const data = await response.json();
           if (data.success) {
@@ -424,7 +431,7 @@ export default function CribbageGame({ onLogout }) {
     };
 
     fetchUnreadCount();
-  }, [user]);
+  }, [user, accountFetch]);
 
   // Show notification when there are unread bug report replies
   useEffect(() => {
@@ -439,7 +446,12 @@ export default function CribbageGame({ onLogout }) {
   // Auto-save game state with debounce
   useEffect(() => {
     // Don't save during initial load or if not in a saveable state
-    if (isLoadingGame || !shouldSaveGame(gameState)) {
+    if ((!guest && status !== 'member') || isLoadingGame || !shouldSaveGame(gameState)) {
+      return;
+    }
+
+    if (guest) {
+      saveGameState(createCurrentSnapshot());
       return;
     }
 
@@ -466,7 +478,7 @@ export default function CribbageGame({ onLogout }) {
   }, [
     gameState, playerScore, computerScore, playerHand, computerHand,
     crib, cutCard, allPlayedCards, handsCountedThisRound, dealer,
-    isLoadingGame, createCurrentSnapshot, saveGameState, actualScore,
+    guest, status, isLoadingGame, createCurrentSnapshot, saveGameState, actualScore,
   ]);
 
   // Force immediate save when page becomes hidden (user switches tabs/apps).
@@ -535,6 +547,8 @@ export default function CribbageGame({ onLogout }) {
   // Resume a saved game
   const resumeGame = useCallback(() => {
     if (!savedGameData) return;
+    finished.current = false;
+    if (guest && savedGameData.aiDifficulty) setAiDifficulty(savedGameData.aiDifficulty);
 
     const restored = deserializeGameState(savedGameData);
     if (!restored) return;
@@ -585,6 +599,11 @@ export default function CribbageGame({ onLogout }) {
       setCardBack(restoredBack);
     }
     if (restored.selectedCards) setSelectedCards(restored.selectedCards);
+    if (guest && restored.gameState === 'cribSelect') {
+      const kept = computerSelectCrib(restored.computerHand, restored.dealer === 'computer', restored.aiDifficulty);
+      setComputerKeptHand(kept);
+      setComputerDiscardCards(restored.computerHand.filter(c => !kept.some(k => k.rank === c.rank && k.suit === c.suit)));
+    }
     if (restored.playerPlayHand) setPlayerPlayHand(restored.playerPlayHand);
     if (restored.computerPlayHand) setComputerPlayHand(restored.computerPlayHand);
     if (restored.playerPlayedCards) setPlayerPlayedCards(restored.playerPlayedCards);
@@ -739,17 +758,14 @@ export default function CribbageGame({ onLogout }) {
 
     // Store as last saved state
     lastSavedStateRef.current = savedGameData;
-  }, [savedGameData]);
+  }, [savedGameData, guest]);
 
   // Forfeit the current game
   const handleForfeit = useCallback(async () => {
     setShowForfeitConfirm(false);
 
     // Record forfeit in stats
-    await recordGameResult('forfeit');
-
-    // Delete saved game
-    await deleteSavedGame();
+    if (await recordGameResult('forfeit')) await deleteSavedGame();
 
     // Update game state
     setGameState('gameOver');
@@ -759,10 +775,7 @@ export default function CribbageGame({ onLogout }) {
   // Handle natural game completion (win/loss by reaching 121)
   const handleGameOver = useCallback(async (playerWon, customMessage = null) => {
     // Record result
-    await recordGameResult(playerWon ? 'win' : 'loss');
-
-    // Delete saved game
-    await deleteSavedGame();
+    if (await recordGameResult(playerWon ? 'win' : 'loss')) await deleteSavedGame();
 
     // Fire game-end celebration
     const gameResult = celebrateGameEnd(
@@ -974,6 +987,10 @@ export default function CribbageGame({ onLogout }) {
 
   // Start new game
   const startNewGame = () => {
+    finished.current = false;
+    if (guest) clearGuestGame();
+    setResultFailed(false);
+    setCutResultReady(false);
     setComputerCaught(false);
     setCardBack(pickCardBack(Date.now(), disabledCardBacksRef.current));
     const newDeck = shuffleDeck(createDeck());
@@ -2755,9 +2772,9 @@ export default function CribbageGame({ onLogout }) {
       userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
     };
 
-    // Auto-submit bug report
-    try {
-      await fetch('/api/bug-report', {
+    // Guests can recover without sending a report.
+    if (user) try {
+      await accountFetch('/api/bug-report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2820,18 +2837,26 @@ export default function CribbageGame({ onLogout }) {
     handsCountedThisRound, counterIsComputer, countingTurn, pendingCountContinue,
     pendingScore, computerClaimedScore, playerMadeCountDecision, showMugginsPreferenceDialog,
     actualScore, isProcessingCount, playerHand, computerHand, crib, cutCard,
-    playerPlayHand, computerPlayHand, gameLog, debugLog, user
+    playerPlayHand, computerPlayHand, gameLog, debugLog, user, accountFetch
   ]);
 
   const busySizing = !!flyingCard || gameState === 'dealing' ||
     discardingCards.length > 0 || cribRevealPhase === 'revealing';
-  const preference = useCardSize(busySizing);
-  const reviewKey = 'crib-settings-reviewed:' + (user?.attributes?.sub || user?.username);
+  const preference = useCardSize(busySizing, guest);
+  const reviewKey = guest ? 'crib:guest:review' : 'crib-settings-reviewed:' + (user?.attributes?.sub || user?.username);
   const [reviewSettings, setReviewSettings] = useState(() => {
     try { return localStorage.getItem(reviewKey) !== APP_VERSION; }
     catch { return true; }
   });
-  const [showSizes, setShowSizes] = useState(preference.firstVisit || reviewSettings);
+  const [showSizes, setShowSizes] = useState(!guest && (preference.firstVisit || reviewSettings));
+  function enterGuest(action) {
+    setReplaceGuest(false);
+    if (preference.firstVisit || reviewSettings) {
+      setGuestAction(action);
+      setShowSizes(true);
+    } else if (action === 'resume') resumeGame();
+    else startNewGame();
+  }
   const landingRef = useRef(null);
   const menuButton = useRef(null);
   const actionBar = useRef(null);
@@ -2865,6 +2890,11 @@ export default function CribbageGame({ onLogout }) {
             setReviewSettings(false);
           }
           setShowSizes(false);
+          if (guestAction) {
+            if (guestAction === 'resume') resumeGame();
+            else startNewGame();
+            setGuestAction(null);
+          }
           requestAnimationFrame(() => menuButton.current?.focus());
         }} />}
       {preference.pending && busySizing && <div role="status" className="fixed top-2 left-2 bg-gray-900 text-white p-2 z-50">Size changes after animation</div>}
@@ -2896,6 +2926,7 @@ export default function CribbageGame({ onLogout }) {
                   disabled={showMugginsPreferenceDialog} />
                 {penaltySessionOnly && <p role="status" className="text-xs">Applies in this tab until reload.</p>}
               </div>
+              {!guest && <>
               <button
                 onClick={() => {
                   setShowMenu(false);
@@ -2941,6 +2972,7 @@ export default function CribbageGame({ onLogout }) {
                 Leaderboard
               </button>
 
+              </>}
               {/* Switch Difficulty Mode */}
               <button
                 onClick={() => {
@@ -2971,7 +3003,7 @@ export default function CribbageGame({ onLogout }) {
                   const idx = levels.indexOf(celebrationLevel);
                   const next = levels[(idx + 1) % levels.length];
                   setCelebrationLevel(next);
-                  if (typeof window !== 'undefined') localStorage.setItem('celebrationLevel', next);
+                  remember('celebrationLevel', next);
                   setMessage(`Celebrations: ${labels[next]}`);
                 }}
                 className="w-full px-4 py-3 text-left text-white hover:bg-gray-700 flex items-center gap-3 border-b border-gray-700"
@@ -3030,6 +3062,7 @@ export default function CribbageGame({ onLogout }) {
                 </button>
               )}
 
+              {guest ? <GuestLinks active={gameState === 'menu' ? savedGameExists : gameState !== 'gameOver'} memoryOnly={memoryOnly} /> :
               <button
                 onClick={() => {
                   setShowMenu(false);
@@ -3041,7 +3074,7 @@ export default function CribbageGame({ onLogout }) {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                 </svg>
                 Logout
-              </button>
+              </button>}
             </div>
           </>
         )}
@@ -3064,6 +3097,7 @@ export default function CribbageGame({ onLogout }) {
             )}
             <CardTitle className="text-3xl text-center">Cribbage</CardTitle>
             <div className="text-center text-green-600 text-xs">{APP_VERSION}</div>
+            {guest && <div className="text-center text-sm text-green-200">Guest</div>}
             {user?.attributes?.email && (
               <div className="text-center text-green-400 text-xs mt-0.5">{user.attributes.email}</div>
             )}
@@ -3078,9 +3112,14 @@ export default function CribbageGame({ onLogout }) {
             )}
           </CardHeader>
           <CardContent>
+            {resultFailed && <p role="alert">We couldn’t confirm your result. Your last saved hand was kept.</p>}
+            {guest && memoryOnly && <p role="status" className="text-center text-amber-200">Playing in memory. Refreshing or leaving loses this game.</p>}
+            {guest && gameState === 'gameOver' && <GuestInvitation />}
             {gameState === 'menu' && (
               <div className="text-center">
-                {isLoadingGame ? (
+                {loadFailed ? (
+                  <p>We couldn’t load your saved game. <button className="underline" onClick={() => window.location.reload()}>Retry</button></p>
+                ) : isLoadingGame ? (
                   <div className="text-gray-400">Loading...</div>
                 ) : (
                   <>
@@ -3114,17 +3153,32 @@ export default function CribbageGame({ onLogout }) {
                     {savedGameExists && (
                       <div className="mb-4">
                         <Button
-                          onClick={resumeGame}
+                          onClick={() => guest ? enterGuest('resume') : resumeGame()}
                           className="text-lg px-8 py-4 bg-green-600 hover:bg-green-700"
                         >
-                          Resume Game
+                          {guest ? 'Resume Guest Game' : 'Resume Game'}
                         </Button>
                         <div className="text-xs text-gray-400 mt-2">
-                          Game in progress saved
+                          {guest ? 'Saved in this tab' : 'Game in progress saved'}
                         </div>
                       </div>
                     )}
 
+                    {guest && (
+                      <div className="mb-4">
+                        {!savedGameExists ? (
+                          <Button onClick={() => enterGuest('new')} className="bg-green-600 hover:bg-green-700 text-lg h-12 px-8">Play as Guest</Button>
+                        ) : replaceGuest ? (
+                          <div className="space-x-3">
+                            <p>Replace this unfinished game?</p>
+                            <button className="underline py-2" onClick={() => setReplaceGuest(false)}>Keep Playing</button>
+                            <button className="underline py-2" onClick={() => enterGuest('new')}>Replace Game</button>
+                          </div>
+                        ) : <button className="underline" onClick={() => setReplaceGuest(true)}>New Guest Game</button>}
+                        <p className="text-sm mt-3 text-green-100">No account needed. Play a full game against the computer.</p>
+                        {!memoryOnly && <p className="text-sm text-green-200">Resume in this tab after a refresh.</p>}
+                      </div>
+                    )}
                     {/* Difficulty selector */}
                     <div className="mb-6" data-testid="difficulty-selector">
                       <div className="text-gray-400 text-sm mb-2">Difficulty:</div>
@@ -3164,7 +3218,10 @@ export default function CribbageGame({ onLogout }) {
                     </div>
 
                     {/* New game button - only shown when no saved game exists */}
-                    {!savedGameExists && (
+                    {guest && <div className="text-green-100">Sign in to keep your record and resume across devices.
+                      <GuestLinks active={savedGameExists} memoryOnly={memoryOnly} />
+                    </div>}
+                    {!guest && !savedGameExists && (
                       <Button
                         onClick={startNewGame}
                         className="text-lg px-8 py-4"
@@ -3852,7 +3909,7 @@ export default function CribbageGame({ onLogout }) {
                 />
 
                 {/* Debug Panel */}
-                <DebugPanel
+                {!guest && <DebugPanel
                   debugLog={debugLog}
                   gameLog={gameLog}
                   gameState={{
@@ -3890,12 +3947,13 @@ export default function CribbageGame({ onLogout }) {
                   showBugModalExternal={showBugReport}
                   onBugModalClose={() => setShowBugReport(false)}
                   userEmail={user?.attributes?.email || user?.username || 'unknown'}
-                />
+                />}
               </>
             )}
           </CardContent>
         </Card>
 
+        {!guest && <>
         {/* Bug Report Viewer Modal */}
         <BugReportViewer
           isOpen={showBugReportViewer}
@@ -3960,6 +4018,7 @@ export default function CribbageGame({ onLogout }) {
           </div>
         )}
 
+        </>}
         {/* Bottom padding to account for sticky action bar */}
         {showActions && (
           <div style={{ height: "var(--action-height, 5rem)" }} />

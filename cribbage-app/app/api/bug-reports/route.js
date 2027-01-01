@@ -1,19 +1,17 @@
+import { verifiedAccount, denied } from '@/lib/account';
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
 export async function GET(request) {
   try {
+    const account = await verifiedAccount(request);
+    if (!account) return denied();
     const { searchParams } = new URL(request.url);
-    const email = searchParams.get('email');
+    const email = account.email;
     const showArchived = searchParams.get('archived') === 'true';
 
-    if (!email) {
-      return NextResponse.json(
-        { success: false, error: 'Email parameter required' },
-        { status: 400 }
-      );
-    }
+    if (!email) return denied(403);
 
     const baseDir = path.join(process.cwd(), 'bug-reports');
     const reportsDir = showArchived ? path.join(baseDir, 'archive') : baseDir;
@@ -36,7 +34,7 @@ export async function GET(request) {
       const report = JSON.parse(fs.readFileSync(filepath, 'utf8'));
 
       // Filter by user email
-      if (report.userEmail !== email) continue;
+      if (report.ownerId ? report.ownerId !== account.userId : report.userEmail !== email) continue;
 
       // Check if has unread replies
       const hasUnreadReplies = !report.seenByUser && report.replies && report.replies.length > 0;

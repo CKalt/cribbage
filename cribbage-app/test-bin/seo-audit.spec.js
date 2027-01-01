@@ -146,14 +146,14 @@ test.describe('SEO Audit - JS Enabled', () => {
     expect(data.lang, 'html lang attribute should be set').toBeTruthy();
   });
 
-  test('homepage redirects to login (auth-gated)', async ({ page }) => {
+  test('homepage offers guest play', async ({ page }) => {
     const response = await page.goto('/', { waitUntil: 'networkidle' });
     const data = await extractSeoData(page, response);
     logResults('JS-Enabled / (homepage)', data);
     await saveArtifacts(page, 'js-enabled-homepage');
 
-    // Homepage is auth-gated, so we expect redirect to login
-    expect(data.url).toContain('/login');
+    expect(new URL(data.url).pathname).toBe('/');
+    await expect(page.getByRole('button', { name: 'Play as Guest' })).toBeVisible();
     assertBasicSeo(data, 'JS-Enabled /');
   });
 

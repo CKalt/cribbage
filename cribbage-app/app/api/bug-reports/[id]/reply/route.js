@@ -1,9 +1,12 @@
+import { requireAdmin } from '@/lib/account';
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
 export async function POST(request, { params }) {
   try {
+    const rejection = await requireAdmin(request);
+    if (rejection) return rejection;
     const { id } = await params;
     const body = await request.json();
     const { message } = body;

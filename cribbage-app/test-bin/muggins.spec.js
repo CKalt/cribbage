@@ -63,6 +63,8 @@ test('Muggins can win after the original claim', async ({page}) => {
   await challenge(page)
   await scores(page,121,18)
   await expect(page.getByText(/You win/i).first()).toBeVisible()
+  await page.getByRole('button',{name:'Play Again'}).click()
+  expect(page.apiCalls.filter(call=>call==='POST /api/game-stats')).toHaveLength(1)
 })
 
 test('a saved zero claim is challengeable and awards only the actual difference', async ({page}) => {
