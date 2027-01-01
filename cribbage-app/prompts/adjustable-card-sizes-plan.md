@@ -39,9 +39,9 @@
 
 Give players a **Card size** setting in the existing three-dot menu, available before and during a hand. Show a sample 10♥ and A♠ beside the choices so players can judge both rank and suit. Keep today’s appearance as Standard. Offer Large and Extra Large with predictable wrapping on phones.
 
-**Implementation status** · 2027-01-01 01:04 EST · crib · Painted card back correction 83e5e53 on adjustable-card-sizes pending deployment. EC2 live b239 contains #152–154.
+**Implementation status** · 2027-01-01 01:07 EST · crib · EC2 live b240 deployed from adjustable-card-sizes commit 636c3aa including painted card correction 83e5e53. Beta unchanged.
 
-**Next action** — Obtain deployment approval for the painted card back correction and finish physical phone acceptance and remaining manual checks in Steps 4.1 and 4.2.
+**Next action** — Finish physical phone acceptance and remaining manual checks in Steps 4.1 and 4.2.
 
 [Back to TOC](#toc-0)
 
@@ -213,6 +213,8 @@ Keep automated results, player acceptance, commit and deployment as separate mil
 
 - [ ] Step 4.1: Exercise the layout matrix 🤖
 
+2027-01-01 01:07 EST — The b240 build passed 48 browser tests and three crop tests. Verified the public Harvest preview in a simulated counting game at 390×720 with API writes blocked. The rounded cream margin remained visible on all sides and the game no longer showed through.
+
 2027-01-01 01:04 EST — All 17 originals and WebPs checked. Three crop tests and 48 isolated browser checks passed. After adjusting the rounded corners, rebuilt, reran the Harvest check and inspected the phone-sized preview. Lint reported 14 warnings and no errors. Physical phone and public acceptance pending.
 
 2026-12-31 23:56 EST — Release b239 passed all 47 isolated Chromium tests. Verified all 19 public page assets and a simulated counting hand at 390×844 using the public bundle with API calls and writes intercepted. The Extra Large 4♥ measured 120×168 with the heart below the rank.
@@ -246,6 +248,8 @@ On a phone and desktop, start with Standard, switch to Large and Extra Large and
 ## Step 4.3: Record approval and hand off deployment 🤖👤
 
 - [x] Step 4.3: Record approval and hand off deployment 🤖👤
+
+2027-01-01 01:07 EST — Chris approved b240. Pushed 636c3aa, verified the archive and dependency manifests and deployed EC2 build-1798783553435 on loopback 3320 under cribbage-web-b240. All 58 previous assets retained. After graceful Nginx reload the public HTML matched the candidate, all 19 assets loaded and the version endpoint confirmed b240. All 15 statistics records and 10 saves matched the restricted pre-switch backup. The original API stayed on 3000 and beta stayed on 3001. For rollback restore cribbage.conf.pre-b240, validate and gracefully reload Nginx to serve b239 on 3319. Keep the current data. PM2 startup settings unchanged. Verify the web and API listeners after reboot.
 
 2026-12-31 23:56 EST — Chris approved the live rollout of #152–154. Pushed 0021adb, checked archive integrity and dependency manifests, built build-1798779282709 on EC2 and retained all 52 prior assets. The EC2 login lacked a crib shortcut, so temporary shell mappings used verified process directories. PM2 cribbage-web-b239 serves loopback 3319. Nginx validated and reloaded gracefully. Public HTML matched the candidate and the version endpoint confirmed b239. The original API stayed on 3000, beta remained on 3001 and b238 stayed available on 3318. Compared against the restricted pre-switch backup in the b239 release. All 15 statistics records matched and all 10 saves remained, including an older b236 session that advanced two points after the switch. For rollback restore the cribbage.conf.pre-b239 backup, validate and gracefully reload Nginx without touching game data. Shared PM2 startup configuration was left unchanged. Verify b239 and the API after reboot.
 
