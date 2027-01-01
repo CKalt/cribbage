@@ -1,10 +1,10 @@
 // Single source of truth for app version
-export const APP_VERSION = 'v0.3.0-b241-20270101';
+export const APP_VERSION = 'v0.3.0-b242-20270101';
 export const RELEASE_NOTE = `Thank you for playing Cribbage! 🎴
 
-You can now play a full game as a guest. Refresh this tab to resume an unfinished guest game if your browser allows it.
+Open Menu → Card Size to try Standard Plus or Medium between Standard and Large. Large and Extra Large are unchanged.
 
-Sign in to keep your record and resume across devices. Guest results stay separate from your account.
+Cards now stay separated when you switch sizes. If cards are moving, your new size takes effect when they settle.
 
 Happy playing!`;
 
