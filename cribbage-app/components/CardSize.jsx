@@ -100,9 +100,9 @@ export default function CardSizeDialog({ preference, busy, close, review, penalt
         <p className="text-sm text-gray-300 mt-2">If the computer counts too low, call Muggins to claim the missed points.</p>
       </div>}
       {busy && <p className="mt-2 text-sm">Changes apply after the cards settle.</p>}
-      {!review && !firstVisit && <button className="py-3 text-emerald-300 underline" onClick={() => setChoice('standard')}>Reset to Standard</button>}
+      {!review && !firstVisit && <button className="action-button mt-3 w-full" onClick={() => setChoice('standard')}>Reset to Standard</button>}
       <div className="flex justify-end gap-3 flex-wrap mt-3">
-        {!review && !firstVisit && <button className="px-3 py-2" onClick={close}>Cancel</button>}
+        {!review && !firstVisit && <button className="action-button" onClick={close}>Cancel</button>}
         <button disabled={!choice} className="rounded-lg bg-green-700 px-5 py-2 font-bold disabled:opacity-50"
           onClick={() => {
             preference.apply(choice);

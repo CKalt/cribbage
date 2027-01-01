@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
-export function GuestLinks({ active = false, memoryOnly = false }) {
+export function GuestLinks({ active = false, memoryOnly = false, children }) {
   const dialog = useRef(null);
   const [destination, setDestination] = useState('/login');
   const follow = event => {
@@ -13,14 +13,15 @@ export function GuestLinks({ active = false, memoryOnly = false }) {
     dialog.current.showModal();
   };
   return (
-    <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 p-3 text-sm">
-      <Link href="/login" onClick={follow} className="underline text-emerald-100">Sign In</Link>
-      <Link href="/signup" onClick={follow} className="underline text-emerald-100">Create Account</Link>
+    <div className="flex flex-wrap justify-center gap-2 p-3 text-sm">
+      <Link href="/login" onClick={follow} className="action-button grow">Sign In</Link>
+      <Link href="/signup" onClick={follow} className="action-button action-button-primary grow">Create Account</Link>
+      {children}
       <dialog ref={dialog} aria-label="Leave guest game?" className="m-auto w-80 max-w-[94vw] rounded-xl p-5 bg-gray-900 text-white backdrop:bg-black/70">
         <h2 className="font-bold text-xl">Leave guest game?</h2>
         <p className="my-4">{memoryOnly ? 'Leaving will discard this game.' : 'Signing in will end this guest game. You can return here before signing in.'} Only future account games count toward your record.</p>
         <button className="block w-full rounded bg-green-700 p-3 font-semibold mb-3" onClick={() => dialog.current.close()}>Keep Playing</button>
-        <Link href={destination} className="underline">Continue to {destination === '/login' ? 'Sign In' : 'Create Account'}</Link>
+        <Link href={destination} className="action-button w-full">Continue to {destination === '/login' ? 'Sign In' : 'Create Account'}</Link>
       </dialog>
     </div>
   );
@@ -42,8 +43,9 @@ export function GuestInvitation() {
   return (
     <aside className="mx-auto max-w-md rounded-lg bg-green-950 p-4 text-center">
       Want to keep your record? Create an account to save future results and resume games across devices.
-      <GuestLinks />
-      <button className="underline text-sm" onClick={() => setVisible(false)}>Not Now</button>
+      <GuestLinks>
+        <button className="action-button grow border-slate-400 bg-slate-700 hover:bg-slate-600" onClick={() => setVisible(false)}>Not Now</button>
+      </GuestLinks>
     </aside>
   );
 }

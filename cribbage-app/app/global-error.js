@@ -46,7 +46,11 @@ export default function GlobalError({ error, reset }) {
             <p style={{ color: '#86efac', marginBottom: '1.5rem' }}>
               Try returning to the game or signing in again.
             </p>
-            <button onClick={() => window.location.assign('/')} className="block underline mb-4">Return to game</button>
+            <button onClick={() => window.location.assign('/')} style={{
+              display: 'block', margin: '0 auto 1rem', minHeight: 44, padding: '0.75rem 2rem',
+              background: '#022c22', color: 'white', border: '1px solid #a7f3d0',
+              borderRadius: '0.5rem', fontWeight: 'bold', cursor: 'pointer',
+            }}>Return to game</button>
             <button
               onClick={handleGoToLogin}
               style={{

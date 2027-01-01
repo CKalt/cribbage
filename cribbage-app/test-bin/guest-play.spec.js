@@ -224,3 +224,51 @@ test('nobs requires the jack in hand to match the starter suit',()=>{
   expect(matching.breakdown.some(reason=>reason.includes('Nobs'))).toBe(true)
   expect(calculateHandScore(hand,card('J','♦')).breakdown.some(reason=>reason.includes('Nobs'))).toBe(false)
 })
+
+async function checkAction(control) {
+  await expect(control).toBeVisible()
+  const style = await control.evaluate(el => {
+    const rect = el.getBoundingClientRect()
+    const css = getComputedStyle(el)
+    return {
+      height: rect.height, fits: rect.left >= 0 && rect.right <= innerWidth,
+      background: css.backgroundColor, decoration: css.textDecorationLine
+    }
+  })
+  expect(style.height).toBeGreaterThanOrEqual(44)
+  expect(style.fits).toBe(true)
+  expect(style.background).not.toBe('rgba(0, 0, 0, 0)')
+  expect(style.decoration).toBe('none')
+}
+
+test('guest invitation offers three distinct, keyboard-accessible button faces', async ({page})=>{
+  await counting(page,119)
+  const panel=page.locator('aside').filter({hasText:'Want to keep your record?'})
+  const login=panel.getByRole('link',{name:'Sign In'})
+  const signup=panel.getByRole('link',{name:'Create Account'})
+  const dismiss=panel.getByRole('button',{name:'Not Now'})
+  await expect(login).toHaveAttribute('href','/login')
+  await expect(signup).toHaveAttribute('href','/signup')
+  for (const width of [1100,390,320]) {
+    await page.setViewportSize({width,height:720})
+    for (const action of [login,signup,dismiss]) await checkAction(action)
+  }
+  await login.focus()
+  await page.keyboard.press('Tab')
+  await expect(signup).toBeFocused()
+  await expect(signup).toHaveCSS('outline-style','solid')
+  await page.keyboard.press('Tab')
+  await expect(dismiss).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(panel).toHaveCount(0)
+})
+
+test('account navigation uses button-sized links on narrow phones', async ({page})=>{
+  await page.setViewportSize({width:320,height:568})
+  for (const route of ['/login','/signup','/confirm','/forgot-password','/reset-password']) {
+    await page.goto(origin+route)
+    await expect(page.getByRole('link',{name:'Back to guest play'})).toBeVisible()
+    for (const link of await page.getByRole('link').all()) await checkAction(link)
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320)
+  }
+})

@@ -71,9 +71,9 @@ export default function Login() {
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-green-900">
-      <div className="w-96 p-10 bg-green-800 rounded-lg shadow-xl border border-green-700">
+      <div className="w-full max-w-96 p-5 sm:p-10 bg-green-800 rounded-lg shadow-xl border border-green-700">
         <h1 className="text-2xl font-bold text-center mb-6 text-white">Login</h1>
-        <Link href="/" className="block text-center underline text-green-200 py-3">Back to guest play</Link>
+        <Link href="/" className="action-button w-full mb-4">Back to guest play</Link>
         <form onSubmit={login} className="flex flex-col">
           <input
             type="email"
@@ -92,10 +92,10 @@ export default function Login() {
           <button type="submit" className="mt-5 p-3 bg-green-600 text-white rounded-lg text-base font-semibold hover:bg-green-500 cursor-pointer transition-colors">
             Log in
           </button>
-          <Link href="/signup" className="text-green-300 text-sm text-center mt-4 hover:text-green-200 hover:underline">
+          <Link href="/signup" className="action-button mt-4">
             Create an account
           </Link>
-          <Link href="/forgot-password" className="text-green-300 text-sm text-center mt-2 hover:text-green-200 hover:underline">
+          <Link href="/forgot-password" className="action-button mt-2">
             Forgot password
           </Link>
         </form>

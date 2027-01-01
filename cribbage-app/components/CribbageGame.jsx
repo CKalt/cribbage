@@ -3119,7 +3119,7 @@ export default function CribbageGame({ onLogout }) {
             {gameState === 'menu' && (
               <div className="text-center">
                 {loadFailed ? (
-                  <p>We couldn’t load your saved game. <button className="underline" onClick={() => window.location.reload()}>Retry</button></p>
+                  <p>We couldn’t load your saved game. <button className="action-button" onClick={() => window.location.reload()}>Retry</button></p>
                 ) : isLoadingGame ? (
                   <div className="text-gray-400">Loading...</div>
                 ) : (
@@ -3170,12 +3170,12 @@ export default function CribbageGame({ onLogout }) {
                         {!savedGameExists ? (
                           <Button onClick={() => enterGuest('new')} className="bg-green-600 hover:bg-green-700 text-lg h-12 px-8">Play as Guest</Button>
                         ) : replaceGuest ? (
-                          <div className="space-x-3">
-                            <p>Replace this unfinished game?</p>
-                            <button className="underline py-2" onClick={() => setReplaceGuest(false)}>Keep Playing</button>
-                            <button className="underline py-2" onClick={() => enterGuest('new')}>Replace Game</button>
+                          <div className="flex flex-wrap justify-center gap-3">
+                            <p className="w-full">Replace this unfinished game?</p>
+                            <button className="action-button" onClick={() => setReplaceGuest(false)}>Keep Playing</button>
+                            <button className="action-button bg-red-800 border-red-400 hover:bg-red-700" onClick={() => enterGuest('new')}>Replace Game</button>
                           </div>
-                        ) : <button className="underline" onClick={() => setReplaceGuest(true)}>New Guest Game</button>}
+                        ) : <button className="action-button" onClick={() => setReplaceGuest(true)}>New Guest Game</button>}
                         <p className="text-sm mt-3 text-green-100">No account needed. Play a full game against the computer.</p>
                         {!memoryOnly && <p className="text-sm text-green-200">Resume in this tab after a refresh.</p>}
                       </div>

@@ -47,9 +47,9 @@ export default function ForgotPassword() {
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-green-900">
-      <div className="w-96 p-10 bg-green-800 rounded-lg shadow-xl border border-green-700">
+      <div className="w-full max-w-96 p-5 sm:p-10 bg-green-800 rounded-lg shadow-xl border border-green-700">
         <h1 className="text-2xl font-bold text-center mb-6 text-white">Forgot Password</h1>
-          <Link href="/" className="block text-center underline text-green-200 py-3">Back to guest play</Link>
+        <Link href="/" className="action-button w-full mb-4">Back to guest play</Link>
         {!codeSent ? (
           <form onSubmit={forgotPassword} className="flex flex-col">
             <input
@@ -63,7 +63,7 @@ export default function ForgotPassword() {
             <button type="submit" className="mt-2 p-3 bg-green-600 text-white rounded-lg text-base font-semibold hover:bg-green-500 cursor-pointer transition-colors">
               Send Code
             </button>
-            <Link href="/login" className="text-green-300 text-sm text-center mt-4 hover:text-green-200 hover:underline">
+            <Link href="/login" className="action-button mt-4">
               Back to Login
             </Link>
           </form>
@@ -72,12 +72,10 @@ export default function ForgotPassword() {
             <p className="text-green-200 mb-4">
               A verification code has been sent to your email. Please check your inbox and spam folder.
             </p>
-            <Link href={`/reset-password?email=${encodeURIComponent(email)}`}>
-              <button className="w-full p-3 bg-green-600 text-white rounded-lg text-base font-semibold hover:bg-green-500 cursor-pointer transition-colors">
-                Enter Code
-              </button>
+            <Link href={`/reset-password?email=${encodeURIComponent(email)}`} className="action-button action-button-primary w-full">
+              Enter Code
             </Link>
-            <button onClick={resendCode} className="w-full mt-2 text-green-300 text-sm hover:text-green-200 hover:underline cursor-pointer">
+            <button onClick={resendCode} className="action-button w-full mt-2">
               Resend Code
             </button>
             {codeResent && <p className="text-green-400 mt-2 text-sm">Code has been resent successfully!</p>}

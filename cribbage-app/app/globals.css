@@ -743,3 +743,16 @@ html:has(.game-actions) { scroll-padding-bottom: var(--action-height); }
   .game-table[data-card-size] [data-slot="card-content"] { padding-inline: 1vw; }
   .game-table[data-card-size] [data-slot="card-title"] { font-size: min(1.875rem, 10vw); }
 }
+
+@layer components {
+  /* Shared by navigation links and buttons that offer standalone choices. */
+  .action-button {
+    @apply inline-flex min-h-11 items-center justify-center rounded-lg border border-emerald-200/60
+      bg-emerald-950 px-4 py-2 text-center text-sm font-semibold text-white no-underline
+      shadow-sm cursor-pointer transition-colors hover:bg-emerald-800 active:bg-emerald-900
+      focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-yellow-300;
+  }
+  .action-button-primary {
+    @apply bg-emerald-300 text-emerald-950 hover:bg-emerald-200 active:bg-emerald-400;
+  }
+}
